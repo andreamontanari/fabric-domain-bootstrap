@@ -13,7 +13,7 @@ requires-python = ">=3.11"
 dependencies = ["requests>=2.32.3,<3", "azure-identity>=1.19,<2"]
 
 [project.optional-dependencies]
-dev = ["ruff==0.17.6"]
+dev = ["ruff==0.17.8"]
 
 [project.scripts]
 fabric-bootstrap = "fabric_bootstrap.cli:main"
