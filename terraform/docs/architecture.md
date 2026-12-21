@@ -2,7 +2,7 @@
 
 ## Scope and boundaries
 
-This bootstrap establishes Microsoft Fabric domains, workspaces, Microsoft Entra security groups, and workspace role assignments. It requires Terraform **>= 1.9** and was runtime-tested with **1.10.5**. Provider constraints are **Microsoft Fabric `~> 1.15.1`** and **AzureAD `~> 3.10.0`**; the committed lock file records selected versions and Windows/Linux checksums. Domain-to-workspace assignments require `preview = true` on the Fabric provider.
+This bootstrap establishes Microsoft Fabric domains, workspaces, Microsoft Entra security groups, and workspace role assignments. It requires Terraform **>= 1.9** and was runtime-tested with **1.10.5**. Provider constraints are **Microsoft Fabric `~> 1.16.0`** and **AzureAD `~> 3.10.0`**; the committed lock file records selected versions and Windows/Linux checksums. Domain-to-workspace assignments require `preview = true` on the Fabric provider.
 
 All workspaces use **one externally supplied Fabric capacity GUID**. The bootstrap does not create, resize, or own that capacity. Confirm the capacity is supported by the provider and has sufficient headroom before deployment.
 

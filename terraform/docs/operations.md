@@ -2,7 +2,7 @@
 
 ## Deployment prerequisites
 
-Use Terraform **>= 1.9.0, < 2.0.0**; runtime validation used **1.10.5**. Provider constraints are Fabric **`~> 1.15.1`** and AzureAD **`~> 3.10.0`**. Preserve the committed lock file with Windows/Linux checksums and review provider upgrades. Fabric domain/workspace assignments need provider `preview = true`; acceptance of preview behavior is a deployment prerequisite.
+Use Terraform **>= 1.9.0, < 2.0.0**; runtime validation used **1.10.5**. Provider constraints are Fabric **`~> 1.16.0`** and AzureAD **`~> 3.10.0`**. Preserve the committed lock file with Windows/Linux checksums and review provider upgrades. Fabric domain/workspace assignments need provider `preview = true`; acceptance of preview behavior is a deployment prerequisite.
 
 Use a supported, already provisioned Fabric capacity GUID, not an Azure resource ID. Capacity provisioning and state-storage provisioning are external responsibilities.
 
@@ -23,7 +23,7 @@ Root provider configuration does not force an authentication mode. Interactive u
 
 Provider/API support for service principals and domain operations can impose additional restrictions. Verify the pinned provider documentation and perform a controlled tenant validation before approving unattended deployment. Do not resolve an unsupported identity flow by granting broad directory permissions.
 
-References: [Fabric provider 1.15.1](https://registry.terraform.io/providers/microsoft/fabric/1.15.1/docs), [AzureAD group permissions in 3.10.0](https://registry.terraform.io/providers/hashicorp/azuread/3.10.0/docs/resources/group), and [Fabric service-principal OIDC guide](https://github.com/microsoft/terraform-provider-fabric/blob/v1.15.1/docs/guides/auth_spn_oidc.md).
+References: [Fabric provider 1.16.0](https://registry.terraform.io/providers/microsoft/fabric/1.16.0/docs), [AzureAD group permissions in 3.10.0](https://registry.terraform.io/providers/hashicorp/azuread/3.10.0/docs/resources/group), and [Fabric service-principal OIDC guide](https://github.com/microsoft/terraform-provider-fabric/blob/v1.16.0/docs/guides/auth_spn_oidc.md).
 
 ### OIDC example: authentication, not automatic deployment
 

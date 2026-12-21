@@ -33,14 +33,14 @@ Role assignments do not have destruction protection.
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
 | <a name="requirement_azuread"></a> [azuread](#requirement\_azuread) | ~> 3.10.0 |
-| <a name="requirement_fabric"></a> [fabric](#requirement\_fabric) | ~> 1.15.1 |
+| <a name="requirement_fabric"></a> [fabric](#requirement\_fabric) | ~> 1.16.0 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
 | <a name="provider_azuread"></a> [azuread](#provider\_azuread) | ~> 3.10.0 |
-| <a name="provider_fabric"></a> [fabric](#provider\_fabric) | ~> 1.15.1 |
+| <a name="provider_fabric"></a> [fabric](#provider\_fabric) | ~> 1.16.0 |
 
 ## Modules
 
