@@ -1,0 +1,6 @@
+# Existing Azure Storage resources; never put credentials here.
+resource_group_name  = "rg-terraform-state"
+storage_account_name = "stcontosotfstate"
+container_name       = "tfstate"
+key                  = "fabric/organization.tfstate"
+use_azuread_auth     = true

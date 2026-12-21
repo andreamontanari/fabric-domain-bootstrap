@@ -1,0 +1,11 @@
+formatter: markdown table
+version: ">= 0.20.0, < 1.0.0"
+recursive:
+  enabled: true
+  path: modules
+output:
+  file: README.md
+  mode: inject
+sort:
+  enabled: true
+  by: name

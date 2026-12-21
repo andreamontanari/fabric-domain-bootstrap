@@ -1,0 +1,194 @@
+# Python and REST deployment
+
+Deploy Microsoft Fabric Domain Bootstrap without Terraform. This option uses Microsoft Fabric REST APIs and Microsoft Graph, with a JSON desired configuration and a resumable local resource inventory.
+
+**Choose either this option or [Terraform](../terraform/README.md) for a given deployment. Never run both against the same resources.** This is an organizational bootstrap, not a complete enterprise landing zone: monitoring enrollment, tenant policies, memberships, data workloads and content promotion remain separate.
+
+## What it creates
+
+Defaults match the Terraform option: five domains, 16 workspaces, four workspace role groups per workspace (64 new groups unless existing IDs are supplied), and 64 group role assignments.
+
+```text
+Existing shared capacity (capacity_id)
+|-- IT
+|   |-- <prefix>-it-governance-dev / -prod
+|   `-- <prefix>-it-ingestion-dev / -prod
+|-- Sales
+|-- Finance
+|-- Marketing
+`-- R&D (slug rnd)
+    Every business domain:
+    |-- <prefix>-<domain>-global-dev / -prod
+    `-- <prefix>-<domain>-project01-dev [optional -prod]
+```
+
+Workspaces: `<organization_prefix>-<domain-slug>-<workload>-<dev|prod>`.
+Domains: `<organization_prefix>-<display_name>`, such as `contoso-R&D`.
+Groups: `sg-<workspace-name>-<admin|member|contributor|viewer>`.
+The four lowercase role keys map to Fabric `Admin`, `Member`, `Contributor`, `Viewer`.
+
+Domains organize governance but **are not security boundaries**. All workspaces share one capacity, including dev and prod: there is no compute or failure isolation. An IT ingestion workspace is provisioned, not an ingestion pipeline.
+
+## Install
+
+Use Python 3.11 or newer with `venv` and `pip`. Runtime package requirements are `requests>=2.32.3,<3` and `azure-identity>=1.19,<2`; the install command resolves them from `pyproject.toml`. Azure CLI is required only for the default authentication mode. See the [preconfiguration guide](../docs/PRECONFIGURATION.md) for private file paths. From the repository root in PowerShell:
+
+```powershell
+Set-Location python
+python -m venv .venv
+& .\.venv\Scripts\Activate.ps1
+python -m pip install --only-binary=:all: --editable .
+Copy-Item config.example.json config.json
+# Edit config.json before any online plan/apply.
+```
+
+If PowerShell activation is restricted, use `.\.venv\Scripts\python.exe` instead of `python`; there is no need to change your machine's execution policy.
+
+The binary-only dependency flag avoids native cryptography builds, particularly on Windows ARM64. If no compatible wheel is available, use a supported Python/platform combination rather than installing system build tools merely for this template.
+
+## Configuration
+
+`config.example.json` contains the complete default topology and **placeholder GUIDs that must be replaced**. JSON is the only supported configuration format; comments are not allowed.
+
+| Key | How to configure |
+|---|---|
+| `tenant_id` | Required Entra tenant GUID. Authenticate to this same tenant. |
+| `capacity_id` | Required existing, active, paid Fabric capacity **GUID**, not its Azure ARM resource ID. Every workspace uses it. No capacity is created or purchased. |
+| `organization_prefix` | Defaults to `contoso`; 2-24 lowercase letters/digits, beginning with a letter. Treat it as a stable deployment identity. |
+| `domains` | Optional map keyed by stable business-domain slugs. Omit for Sales, Finance, Marketing and R&D defaults. When provided, it **replaces**, rather than merges into, the default business map. IT is always added separately. |
+| `domains.<slug>.display_name` | Human-readable label, such as `R&D`. The complete `<prefix>-<display_name>` domain name must fit Fabric's 40-character limit. Names must be unique ignoring case; IT is reserved. |
+| `domains.<slug>.projects` | At least one project per business domain, keyed by stable project slug. Domain slugs are 2-24 lowercase letters/digits; project slugs are 2-32, beginning with a letter. Hyphens are not allowed within slugs; `global` is reserved for projects. |
+| `production_enabled` | Boolean on each project, default `false`. `true` adds that project's production workspace and four role assignments/groups. Global and IT workspaces always have dev/prod. |
+| `group_owner_object_ids` | GUID list of approved Entra users/service principals to own **new** groups. Required and nonempty whenever any workspace creates groups; unlike Terraform, Python does not infer a group owner from the caller. Ownership is not membership. |
+| `workspace_group_ids` | Optional map from workspace key, e.g. `sales-global-dev`, to **all four distinct security-group GUIDs** keyed `admin`, `member`, `contributor`, `viewer`. Omitted workspaces create four groups. |
+
+For example, this business-domain map keeps two domains, gives Sales two projects, and enables production for only one project:
+
+```json
+{
+  "sales": {
+    "display_name": "Sales",
+    "projects": {
+      "forecasting": { "production_enabled": true },
+      "analytics": { "production_enabled": false }
+    }
+  },
+  "rnd": {
+    "display_name": "R&D",
+    "projects": {
+      "research01": { "production_enabled": false }
+    }
+  }
+}
+```
+
+Place that object under the top-level `domains` key; it is not a complete configuration by itself.
+
+Existing groups can be mixed with newly created groups **across workspaces**, not across the four roles in a single workspace:
+
+```json
+{
+  "sales-global-dev": {
+    "admin": "22222222-2222-2222-2222-222222222222",
+    "member": "33333333-3333-3333-3333-333333333333",
+    "contributor": "44444444-4444-4444-4444-444444444444",
+    "viewer": "55555555-5555-5555-5555-555555555555"
+  }
+}
+```
+
+Place that object under `workspace_group_ids`. Existing groups retain their owners, names and membership. Cross-workspace group reuse is possible, but broadens access. Explicitly review transitive memberships. The tool does not populate any group or remove unrelated workspace permissions; the workspace creator can retain Admin access.
+
+Unknown configuration keys and invalid types are rejected to prevent typos from silently changing the deployment.
+
+## Authentication and permissions
+
+For an interactive evaluation:
+
+```powershell
+az login --tenant "<tenant-id-from-config>" --allow-no-subscriptions
+```
+
+The default credential is Azure CLI, bound to the configured tenant. This option uses public-cloud Fabric and Microsoft Graph endpoints, which require tokens for **different audiences**; the tool acquires each separately. Azure subscription Contributor rights alone do not authorize Fabric domain administration or Microsoft Graph group management.
+
+Arrange these approvals before an online plan/apply:
+
+- Fabric administrator authority for domain administration, workspace creation permission, capacity Contributor/Admin permission and the appropriate Fabric API/admin API service-principal tenant settings for unattended identities.
+- Workspace Admin authority to grant all four roles. The creator normally obtains Admin access to newly created workspaces; existing/adopted workspaces require appropriate existing access.
+- For Graph group discovery/validation (even with only reused groups), approve group read, for example `Group.Read.All`. For create, [Graph documents](https://learn.microsoft.com/en-us/graph/api/group-post-groups?view=graph-rest-1.0#permissions) delegated `Group.ReadWrite.All` or application `Group.Create` with admin consent. `Group.Create` alone does not cover discovery. For delegated use, the signed-in user also needs authority to create groups in the tenant.
+- Owner object IDs must identify valid, approved owners in the same tenant. With application `Group.Create`, also approve `User.Read.All` when binding user owners or `Application.Read.All` for other service principals (`Directory.Read.All` covers either). Avoid blanket directory write permissions. Supply ordinary security groups, not role-assignable groups unless deliberately designed and separately authorized.
+
+For a runner with workload identity federation:
+
+```powershell
+$env:AZURE_TENANT_ID = "<same-tenant-as-config>"
+$env:AZURE_CLIENT_ID = "<approved-application-client-id>"
+$env:AZURE_FEDERATED_TOKEN_FILE = "<path-to-short-lived-federated-token-file>"
+python -m fabric_bootstrap plan --config config.json --state-file deployment-state.json --auth workload-identity
+```
+
+Provision an approved Entra application and federated credential matching the runner's issuer, subject and audience (`api://AzureADTokenExchange`). The runner must deliver a valid short-lived token file readable by the process; `AZURE_FEDERATED_TOKEN_FILE` points to it, not to the token text. GitHub Actions' `id-token: write` alone does not populate that file. Set the variables in the same shell or inject them into the runner's environment; Python does not load a `.env` file. No client-secret auth mode is implemented. The supplied workflow runs offline tests only; it has no deployment identity or automatic apply.
+
+## Validate, plan, apply
+
+```powershell
+# Offline: checks configuration and prints the desired topology. No Azure credentials needed.
+python -m fabric_bootstrap validate --config config.json
+
+# Online, read-only: inspect live resources and report proposed reconciliation.
+python -m fabric_bootstrap plan --config config.json --state-file deployment-state.json
+
+# Online: create/update after reviewing the plan and obtaining approval.
+python -m fabric_bootstrap apply --config config.json --state-file deployment-state.json
+```
+
+For automation, append `--auth workload-identity` to both the online `plan` and `apply` commands. Offline `validate` needs neither auth mode. The installed `fabric-bootstrap` command provides the same interface. Plans are advisory, not signed/saved executable plans: apply reads current resources again, so review concurrent changes and use a controlled deployment window.
+
+Name collisions are errors by default. To deliberately take management of matching, uniquely identified existing resources, first inspect the tenant, ownership and ACLs, then use:
+
+```powershell
+python -m fabric_bootstrap plan --config config.json --state-file deployment-state.json --adopt-existing
+python -m fabric_bootstrap apply --config config.json --state-file deployment-state.json --adopt-existing
+```
+
+Adoption is **not** a migration from Terraform state. Do not use it while Terraform still manages those objects. Ambiguous names, stale IDs, wrong tenants, or unapproved changes must be resolved rather than silently ignored.
+
+## Inventory, recovery and lifecycle
+
+There is **no Terraform state**. `--state-file` defaults to `deployment-state.json` in the current working directory. It records deployment bindings and resource IDs for reconciliation and recovery, not credentials. Apply checkpoints successful operations atomically and takes an exclusive local lock.
+
+Protect and back up the inventory as operationally sensitive data. It is not a distributed backend or a replacement for remote Terraform locking. Use one controlled runner and one authoritative inventory per deployment; different state paths or independent runners are **not** mutually locked. Persist the inventory securely between pipeline runs. Real config and default inventory files are ignored by Git; custom paths need equivalent protection.
+
+After failure, retain the inventory, inspect the reported API error and rerun with the same configuration/state after resolving the cause. Never delete the inventory just to bypass an error. If a create request times out, the service may already have created the object: the tool does not blindly repeat unsafe creates. Verify the live resource and explicitly adopt it if appropriate. Remove a stale lock only after confirming its owning run is no longer active.
+
+There are **no automatic delete operations** and no Terraform-style rollback or `prevent_destroy`. Removed keys, prefix/tenant changes, stale references and migration scenarios require deliberate operator review; this tool must not be used to silently abandon or reassign a production estate. Changes to group provisioning strategy also require a reviewed migration. API changes are not transactional across Graph and Fabric; partial completion is possible.
+
+## Monitoring and production scope
+
+Creating IT workspaces does not activate tenant-wide monitoring. Enroll supported source workspaces individually for workspace monitoring, review same-region destination requirements, and explicitly configure retention, sensitive-log access and capacity costs.
+
+The Capacity Metrics app creates its own workspace when installed by a capacity administrator. Admin monitoring is a separate Microsoft-managed workspace. Neither is silently installed or substituted by these IT workspaces. Copilot consumption metrics are not a complete AI audit; Purview/Data Agent audit capabilities and tenant policy need separate design and approval.
+
+Before customer production use, perform a reviewed sandbox-tenant plan/apply, rerun it to verify idempotence, check access with representative users in each role, and verify monitoring enrollment separately. Mocked tests cannot validate actual tenant permissions, API behavior, licensing or governance completeness. Private networking, classification, PIM/access reviews, backups/recovery and content CI/CD remain customer workstreams.
+
+## Development checks
+
+```powershell
+python -m pip install --only-binary=:all: --editable ".[dev]"
+python -m pip check
+python -m ruff format --check .
+python -m ruff check .
+python -m unittest discover -s tests -v
+python -m fabric_bootstrap validate --config config.example.json
+```
+
+## Official references
+
+- [Fabric create domain API](https://learn.microsoft.com/en-us/rest/api/fabric/admin/domains/create-domain)
+- [Fabric create workspace API](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/create-workspace)
+- [Fabric domain workspace assignment API](https://learn.microsoft.com/en-us/rest/api/fabric/admin/domains/assign-domain-workspaces-by-ids)
+- [Fabric workspace role assignments](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/add-workspace-role-assignment)
+- [Microsoft Graph create group](https://learn.microsoft.com/en-us/graph/api/group-post-groups?view=graph-rest-1.0)
+- [Workspace monitoring setup](https://learn.microsoft.com/en-us/fabric/fundamentals/enable-workspace-monitoring)
+- [Capacity Metrics app installation](https://learn.microsoft.com/en-us/fabric/enterprise/metrics-app-install)
+- [Admin monitoring workspace](https://learn.microsoft.com/en-us/fabric/admin/monitoring-workspace)

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77,<82"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fabric-domain-bootstrap"
+version = "1.0.0"
+description = "Checkpointed deployment of Microsoft Fabric domains, workspaces, and access groups"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["requests>=2.32.3,<3", "azure-identity>=1.19,<2"]
+
+[project.optional-dependencies]
+dev = ["ruff==0.17.6"]
+
+[project.scripts]
+fabric-bootstrap = "fabric_bootstrap.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "BLE"]

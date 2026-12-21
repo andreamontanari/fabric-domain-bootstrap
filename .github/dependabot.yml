@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: terraform
+    directory: /terraform
+    schedule:
+      interval: monthly
+  - package-ecosystem: terraform
+    directory: /terraform/modules/workspace
+    schedule:
+      interval: monthly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: pip
+    directory: /python
+    schedule:
+      interval: monthly

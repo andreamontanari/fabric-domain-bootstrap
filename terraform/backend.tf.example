@@ -1,0 +1,4 @@
+# Copy to backend.tf BEFORE the first production init.
+terraform {
+  backend "azurerm" {}
+}

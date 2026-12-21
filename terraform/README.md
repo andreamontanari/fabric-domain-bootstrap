@@ -1,0 +1,196 @@
+# Microsoft Fabric Domain Bootstrap with Terraform
+
+Terraform template for a scalable **organizational foundation**, not a complete enterprise landing zone. Creates five Fabric domains, **16 workspaces and 64 Entra security groups by default**, all on an existing shared capacity. Tenant policy, monitoring enrollment, data workloads, group membership and production certification remain explicit customer responsibilities.
+
+## Architecture and naming
+
+```text
+Existing shared Fabric capacity (capacity_id)
+|-- IT domain
+|   |-- contoso-it-governance-dev / -prod
+|   `-- contoso-it-ingestion-dev / -prod
+|-- Sales domain
+|   |-- contoso-sales-global-dev / -prod
+|   `-- contoso-sales-project01-dev [optional -prod]
+|-- Finance domain
+|   |-- contoso-finance-global-dev / -prod
+|   `-- contoso-finance-project01-dev [optional -prod]
+|-- Marketing domain
+|   |-- contoso-marketing-global-dev / -prod
+|   `-- contoso-marketing-project01-dev [optional -prod]
+`-- R&D domain (slug: rnd)
+    |-- contoso-rnd-global-dev / -prod
+    `-- contoso-rnd-project01-dev [optional -prod]
+```
+
+Workspaces: `<organization>-<domain-slug>-<workload>-<dev|prod>`.
+Domains: `<organization>-<display-name>`, e.g. `contoso-R&D`.
+Groups: `sg-<workspace-name>-<admin|member|contributor|viewer>`.
+Every rendered domain name, including IT, is limited to 40 characters: the organization prefix, one hyphen, and the trimmed display name all count.
+Each workspace gets exactly four group role assignments, including IT. Domain grouping **does not grant access or provide security isolation**. Shared capacity also means dev/prod share compute, contention and failure impact.
+
+See [architecture and naming](docs/architecture.md) and [monitoring, permissions and operations](docs/operations.md). The IT workspaces provide destinations for your governance/ingestion solutions; they **do not automatically enable monitoring**. Capacity Metrics and Admin monitoring use separate Microsoft-created workspaces, outside this template.
+
+## Terraform directory
+
+```text
+terraform/
+|-- main.tf / variables.tf / outputs.tf / providers.tf / versions.tf
+|-- modules/workspace/          # Workspace + four groups/role assignments
+|-- tests/                     # Mocked provider tests, no tenant required
+|-- docs/                      # Architecture and operator checklists
+|-- .terraform-docs.yml         # Recursive README generation
+|-- terraform.tfvars.example
+`-- backend*.example           # Opt-in existing Azure Storage backend
+```
+
+The Terraform job in the repository-level `.github/workflows/` validates this directory; it never automatically applies it. A separate job validates the Python alternative.
+
+## Prerequisites
+
+- Terraform >= 1.9.0, < 2.0.0 (tested with 1.10.5); Azure CLI for interactive authentication. `terraform-docs` 0.20.x is for generating/checking the reference, not deploying.
+- A paid, active Fabric capacity and its **Fabric GUID**, not an Azure ARM resource ID. No capacity is purchased or resized here.
+- An approved deployment identity with Fabric administrator authority for domains, capacity assignment/workspace creation authority, and applicable Fabric API/admin API tenant settings enabled. Graph consent is separate: creating groups requires suitable group-create/owner permissions; reuse-only mode does not look up groups through Graph. See the [permission checklist](docs/operations.md).
+- Provider preview is explicitly enabled because domain workspace assignment is preview in Fabric provider 1.15.1. Review customer preview policies before adoption. Provider patch versions are constrained and a multi-platform dependency lock file is committed.
+
+## Quick start (PowerShell)
+
+Prepare private inputs using the [preconfiguration guide](../docs/PRECONFIGURATION.md). Authenticate using Azure CLI for an interactive evaluation; for unattended use, follow the [OIDC setup](docs/operations.md#oidc-example-authentication-not-automatic-deployment) instead. Use a fresh shell/job without conflicting credentials.
+
+```powershell
+cd terraform # From the repository root; run all commands below in this directory.
+az login --tenant "<tenant-id>" --allow-no-subscriptions
+$env:FABRIC_TENANT_ID = "<tenant-id>"
+$env:ARM_TENANT_ID = "<tenant-id>"
+Copy-Item terraform.tfvars.example terraform.tfvars
+# Edit terraform.tfvars: capacity_id, organization_prefix and project names.
+```
+
+The example preserves the default **16 workspaces / 64 groups** topology. Set a project's `production_enabled` to `true` to add its production workspace and four groups. Supplying `domains` replaces the whole default map; it is not a partial merge. IT always has both governance and ingestion, dev and prod.
+
+**Before production**, configure remote state. The storage account/container must already exist, with private access, encryption, recovery/versioning, and approved access controls. The identity needs Storage Blob Data Contributor (or an equivalent narrowly scoped role). The Azure backend and Fabric authenticate independently:
+
+```powershell
+Copy-Item backend.tf.example backend.tf
+Copy-Item backend.hcl.example backend.hcl
+# Edit backend.hcl with the existing storage resource names.
+$env:ARM_SUBSCRIPTION_ID = "<state-storage-subscription-id>"
+terraform init -backend-config=backend.hcl
+```
+
+For a disposable local-state evaluation only, omit those copies and run `terraform init`. Local state is sensitive and has no shared locking or centralized recovery. If moving existing local state, use a reviewed `terraform init -migrate-state` operation and verify the resulting backend.
+
+```powershell
+terraform fmt -check -recursive
+terraform validate
+terraform test
+terraform plan -out=bootstrap.tfplan
+terraform show bootstrap.tfplan
+# Review the complete plan, preview usage, permissions and costs before applying.
+terraform apply bootstrap.tfplan
+terraform output -json workspace_inventory
+```
+
+Do not upload plan/state files or real variable files. No live deployment is performed by this repository's CI.
+
+## State migration from the former flat layout
+
+New deployments start directly in `terraform/`. If you already applied an earlier copy from the repository root, preserve that stack's state before running any plan or apply:
+
+1. Stop other Terraform writers and securely back up the existing state and configuration. Move private input files (`terraform.tfvars` or `*.auto.tfvars`) and any enabled backend configuration into `terraform/`; these local files are not moved by the repository restructure.
+2. **Local state:** move the existing `terraform.tfstate` and its backups (including `terraform.tfstate.backup`) from the repository root into `terraform/`. If you used named Terraform workspaces, also move `terraform.tfstate.d/` and reselect the same workspace after initialization. Do not initialize a new empty state for existing resources.
+3. **Remote state:** reuse the **exact same backend, storage coordinates and key**, and the same Terraform workspace. Do not choose a new key for this directory relocation. Keep the existing backend configuration; if changing backends separately, use a reviewed state migration, not a fresh state.
+4. Do not move or commit the old `.terraform/` directory: it is an ignored, disposable provider/module and backend metadata cache. Reinitialize from `terraform/` with `terraform init` (or `terraform init -backend-config=backend.hcl` for the configured backend), then select the existing workspace if applicable.
+5. From `terraform/`, run `terraform plan` with the original inputs and inspect an expected **no-op plan before making any other changes**. Investigate every unexpected create, replacement, update or delete; do not apply it to work around missing state.
+
+Moving the root module's directory does **not** change resource or module addresses: `fabric_domain.this[...]`, `module.workspace[...]` and their child resources retain their existing identities. No `moved` blocks or imports are needed solely for this directory move. Never manage the same resources from two stacks or states; stop using the former flat layout.
+
+## Create or reuse groups
+
+By default Terraform creates four **empty security groups per workspace**. Populate membership through your approved Entra access-governance process. Group ownership is not membership and does not by itself grant Fabric access.
+
+To reuse groups, provide all four **distinct security-group object IDs** for the selected workspace:
+
+```hcl
+workspace_group_ids = {
+  sales-global-dev = {
+    admin       = "22222222-2222-2222-2222-222222222222"
+    member      = "33333333-3333-3333-3333-333333333333"
+    contributor = "44444444-4444-4444-4444-444444444444"
+    viewer      = "55555555-5555-5555-5555-555555555555"
+  }
+}
+```
+
+Omitted workspaces create groups; supplied entries reuse IDs without managing the existing groups' names, owners or members. Confirm IDs identify security groups in the correct tenant and check transitive/nested membership before deployment. Never assign one group to multiple roles in a workspace; cross-workspace reuse is allowed but reduces isolation. Switching an existing workspace between created and reused groups requires a reviewed state/import migration, not merely a variable change.
+
+## Validation and documentation
+
+Run from `terraform/` (use `cd terraform` first if starting at the repository root):
+
+```powershell
+terraform init -backend=false
+terraform fmt -check -recursive
+terraform validate
+terraform test
+terraform-docs .
+```
+
+Tests use mocked Fabric and Entra providers: they verify topology, naming, group creation/reuse, capacity propagation and rejected inputs, but cannot prove tenant permissions, API behavior or monitoring coverage. Perform a reviewed sandbox-tenant plan/apply and access verification before customer production use. GitHub CI runs the same checks, checks generated documentation, uses no tenant credentials and cannot deploy.
+
+Commit `.terraform.lock.hcl` and regenerate it deliberately when upgrading providers (`terraform init -upgrade`, then `terraform providers lock -platform=windows_amd64 -platform=linux_amd64`). Regenerate this Terraform root-module README and its child-module READMEs with `terraform-docs .` from `terraform/` after changing inputs/outputs; the repository overview is maintained separately.
+
+## Production boundaries
+
+Workspace and newly created group resources, plus domains, use `prevent_destroy`; it is a guardrail, **not a backup**. Removing their configuration/module can remove that protection. Do not remove/rekey domains, projects or modules without a state migration and impact review. Keep state backups and recovery runbooks. The deployment identity may retain creator-level workspace Admin access; the four group assignments are not an exhaustive access policy.
+
+Separate dev/prod capacities/states, PIM/access reviews, tenant governance, networking/private access, item-level security, data classification, disaster recovery and content CI/CD are customer design decisions, not implemented controls. This repository does not enable tenant settings, buy licenses, configure deployment pipelines, install monitoring apps, or create ingestion pipelines. See the [repository license](../LICENSE) for redistribution terms.
+
+## Terraform reference
+
+<!-- BEGIN_TF_DOCS -->
+## Requirements
+
+| Name | Version |
+|------|---------|
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
+| <a name="requirement_azuread"></a> [azuread](#requirement\_azuread) | ~> 3.10.0 |
+| <a name="requirement_fabric"></a> [fabric](#requirement\_fabric) | ~> 1.15.1 |
+
+## Providers
+
+| Name | Version |
+|------|---------|
+| <a name="provider_fabric"></a> [fabric](#provider\_fabric) | 1.15.1 |
+
+## Modules
+
+| Name | Source | Version |
+|------|--------|---------|
+| <a name="module_workspace"></a> [workspace](#module\_workspace) | ./modules/workspace | n/a |
+
+## Resources
+
+| Name | Type |
+|------|------|
+| [fabric_domain.this](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/resources/domain) | resource |
+| [fabric_domain_workspace_assignments.this](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/resources/domain_workspace_assignments) | resource |
+
+## Inputs
+
+| Name | Description | Type | Default | Required |
+|------|-------------|------|---------|:--------:|
+| <a name="input_capacity_id"></a> [capacity\_id](#input\_capacity\_id) | Existing paid Fabric capacity GUID (not its Azure resource ID), shared by every workspace. | `string` | n/a | yes |
+| <a name="input_domains"></a> [domains](#input\_domains) | Business domains keyed by stable lowercase slug; IT is managed separately. Each domain requires at least one project. Rendered domain names (organization prefix, hyphen and trimmed display name) must not exceed 40 characters. | <pre>map(object({<br/>    display_name = string<br/>    projects = map(object({<br/>      production_enabled = optional(bool, false)<br/>    }))<br/>  }))</pre> | <pre>{<br/>  "finance": {<br/>    "display_name": "Finance",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "marketing": {<br/>    "display_name": "Marketing",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "rnd": {<br/>    "display_name": "R&D",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "sales": {<br/>    "display_name": "Sales",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  }<br/>}</pre> | no |
+| <a name="input_group_owner_object_ids"></a> [group\_owner\_object\_ids](#input\_group\_owner\_object\_ids) | Owners of newly created groups. Empty defaults to the authenticated deployer's object ID; does not manage membership or existing groups. | `set(string)` | `[]` | no |
+| <a name="input_organization_prefix"></a> [organization\_prefix](#input\_organization\_prefix) | Organization naming prefix: 2-24 lowercase letters/digits, beginning with a letter. | `string` | `"contoso"` | no |
+| <a name="input_workspace_group_ids"></a> [workspace\_group\_ids](#input\_workspace\_group\_ids) | Optional existing groups by workspace key (e.g. sales-global-dev). Each entry must supply all four lowercase role keys; omitted workspaces get new groups. | `map(map(string))` | `{}` | no |
+
+## Outputs
+
+| Name | Description |
+|------|-------------|
+| <a name="output_domain_ids"></a> [domain\_ids](#output\_domain\_ids) | Fabric domain IDs keyed by stable domain slug. |
+| <a name="output_shared_capacity_id"></a> [shared\_capacity\_id](#output\_shared\_capacity\_id) | Existing capacity used by all managed workspaces. |
+| <a name="output_workspace_inventory"></a> [workspace\_inventory](#output\_workspace\_inventory) | Workspace inventory for access reviews and manual monitoring enrollment; no telemetry is enabled automatically. |
+<!-- END_TF_DOCS -->
