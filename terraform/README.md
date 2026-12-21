@@ -51,7 +51,7 @@ The Terraform job in the repository-level `.github/workflows/` validates this di
 - Terraform >= 1.9.0, < 2.0.0 (tested with 1.10.5); Azure CLI for interactive authentication. `terraform-docs` 0.20.x is for generating/checking the reference, not deploying.
 - A paid, active Fabric capacity and its **Fabric GUID**, not an Azure ARM resource ID. No capacity is purchased or resized here.
 - An approved deployment identity with Fabric administrator authority for domains, capacity assignment/workspace creation authority, and applicable Fabric API/admin API tenant settings enabled. Graph consent is separate: creating groups requires suitable group-create/owner permissions; reuse-only mode does not look up groups through Graph. See the [permission checklist](docs/operations.md).
-- Provider preview is explicitly enabled because domain workspace assignment is preview in Fabric provider 1.15.1. Review customer preview policies before adoption. Provider patch versions are constrained and a multi-platform dependency lock file is committed.
+- Provider preview is explicitly enabled because domain workspace assignment remains in preview in Fabric provider 1.16.0. Review customer preview policies before adoption. Provider patch versions are constrained and a multi-platform dependency lock file is committed.
 
 ## Quick start (PowerShell)
 
@@ -155,13 +155,13 @@ Separate dev/prod capacities/states, PIM/access reviews, tenant governance, netw
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
 | <a name="requirement_azuread"></a> [azuread](#requirement\_azuread) | ~> 3.10.0 |
-| <a name="requirement_fabric"></a> [fabric](#requirement\_fabric) | ~> 1.15.1 |
+| <a name="requirement_fabric"></a> [fabric](#requirement\_fabric) | ~> 1.16.0 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_fabric"></a> [fabric](#provider\_fabric) | 1.15.1 |
+| <a name="provider_fabric"></a> [fabric](#provider\_fabric) | 1.16.0 |
 
 ## Modules
 

@@ -24,7 +24,7 @@ There is **no `.env` loader**. `.env` and `.env.*` are ignored as a precaution, 
 
 ## Terraform setup
 
-1. Install Terraform **>= 1.9.0, < 2.0.0** and Azure CLI for interactive use. Use the included provider lock file; Fabric `~> 1.15.1` runs with preview enabled, and AzureAD is `~> 3.10.0`. `terraform-docs` 0.20.x is only needed to regenerate or check generated docs.
+1. Install Terraform **>= 1.9.0, < 2.0.0** and Azure CLI for interactive use. Use the included provider lock file; Fabric `~> 1.16.0` runs with preview enabled, and AzureAD is `~> 3.10.0`. `terraform-docs` 0.20.x is only needed to regenerate or check generated docs.
 2. Copy the tfvars example and replace the prefix, capacity GUID, and business domain/project settings as needed. Set `production_enabled` per project and choose all four existing group GUIDs per workspace or create four groups. Review the optional new-group owners; omission uses the authenticated deployer's object ID.
 3. Use the [Terraform quick start](../terraform/README.md#quick-start-powershell) for Azure CLI sign-in and plan/apply. Before production `init`, copy the backend examples and select the already provisioned storage subscription, resource group, storage account, private container and state key. For an existing stack, preserve the original state/key or perform a reviewed migration.
 4. Review the [permissions and GitHub OIDC example](../terraform/docs/operations.md#identity-and-permissions). Azure Storage access is separate from Fabric and Graph. Before applying, inspect `terraform show` and approve the saved plan; restrict access to the plan, state, and outputs.
