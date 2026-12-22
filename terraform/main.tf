@@ -44,6 +44,26 @@ locals {
       environment = workspace.environment
     } }
   )
+
+  workspace_capacity_ids = {
+    for key, workspace in local.workspaces : key => lower(coalesce(
+      lookup(var.workspace_capacity_ids, key, null),
+      lookup(var.domain_capacity_ids, workspace.domain, null),
+      var.capacity_id
+    ))
+  }
+}
+
+data "fabric_capacity" "target" {
+  for_each = toset(values(local.workspace_capacity_ids))
+  id       = each.key
+
+  lifecycle {
+    postcondition {
+      condition     = self.state == "Active"
+      error_message = "Target Fabric capacity ${each.key} must be Active."
+    }
+  }
 }
 
 resource "fabric_domain" "this" {
@@ -63,9 +83,11 @@ module "workspace" {
 
   display_name           = "${var.organization_prefix}-${each.key}"
   description            = "${each.value.domain} / ${each.value.purpose} / ${each.value.environment}. Managed by Terraform."
-  capacity_id            = var.capacity_id
+  capacity_id            = local.workspace_capacity_ids[each.key]
   existing_group_ids     = lookup(var.workspace_group_ids, each.key, {})
   group_owner_object_ids = var.group_owner_object_ids
+
+  depends_on = [data.fabric_capacity.target]
 }
 
 resource "fabric_domain_workspace_assignments" "this" {

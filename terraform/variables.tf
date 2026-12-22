@@ -11,13 +11,47 @@ variable "organization_prefix" {
 }
 
 variable "capacity_id" {
-  description = "Existing paid Fabric capacity GUID (not its Azure resource ID), shared by every workspace."
+  description = "Default existing paid Fabric capacity GUID (not its Azure resource ID) for workspaces without an override."
   type        = string
   nullable    = false
 
   validation {
     condition     = can(regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.capacity_id))
     error_message = "capacity_id must be a Fabric capacity GUID."
+  }
+}
+
+variable "domain_capacity_ids" {
+  description = "Optional existing Fabric capacity GUIDs by domain slug, including it. Workspace overrides take precedence."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for key in keys(var.domain_capacity_ids) : contains(keys(local.domains), key)])
+    error_message = "Every domain_capacity_ids key must identify a configured domain, such as it or sales."
+  }
+
+  validation {
+    condition     = alltrue([for id in values(var.domain_capacity_ids) : can(regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))])
+    error_message = "Every domain_capacity_ids value must be a Fabric capacity GUID."
+  }
+}
+
+variable "workspace_capacity_ids" {
+  description = "Optional existing Fabric capacity GUIDs by configured workspace key, overriding both the domain and default capacity."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for key in keys(var.workspace_capacity_ids) : contains(keys(local.workspaces), key)])
+    error_message = "Every workspace_capacity_ids key must identify a configured workspace, such as sales-global-dev or it-ingestion-prod."
+  }
+
+  validation {
+    condition     = alltrue([for id in values(var.workspace_capacity_ids) : can(regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))])
+    error_message = "Every workspace_capacity_ids value must be a Fabric capacity GUID."
   }
 }
 

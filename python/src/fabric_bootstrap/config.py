@@ -68,6 +68,7 @@ class Config:
     owners: list
     domains: dict
     workspaces: dict
+    workspace_capacities: dict
     groups: dict
 
     @classmethod
@@ -75,7 +76,14 @@ class Config:
         required = ("tenant_id", "capacity_id", "group_owner_object_ids")
         object_keys(
             raw,
-            (*required, "organization_prefix", "domains", "workspace_group_ids"),
+            (
+                *required,
+                "organization_prefix",
+                "domains",
+                "domain_capacity_ids",
+                "workspace_capacity_ids",
+                "workspace_group_ids",
+            ),
             "config",
             required,
         )
@@ -131,6 +139,19 @@ class Config:
                     raise BootstrapError("production_enabled must be a boolean")
                 for env in ("dev", "prod") if enabled else ("dev",):
                     workspaces[f"{key}-{project}-{env}"] = key
+
+        def capacity_overrides(field, topology):
+            overrides = raw.get(field, {})
+            if not isinstance(overrides, dict) or set(overrides) - set(topology):
+                raise BootstrapError(f"{field} must be an object with configured topology keys")
+            return {key: guid(value, f"{field}.{key}") for key, value in overrides.items()}
+
+        domain_capacities = capacity_overrides("domain_capacity_ids", labels)
+        workspace_capacities = capacity_overrides("workspace_capacity_ids", workspaces)
+        effective_capacities = {
+            key: workspace_capacities.get(key, domain_capacities.get(domain, capacity))
+            for key, domain in workspaces.items()
+        }
         overrides = raw.get("workspace_group_ids", {})
         if not isinstance(overrides, dict) or set(overrides) - set(workspaces):
             raise BootstrapError("workspace_group_ids contains unknown workspace keys")
@@ -144,7 +165,9 @@ class Config:
             raise BootstrapError(
                 "Explicit group_owner_object_ids required when any groups are created"
             )
-        return cls(tenant, capacity, prefix, owners, labels, workspaces, groups)
+        return cls(
+            tenant, capacity, prefix, owners, labels, workspaces, effective_capacities, groups
+        )
 
     def workspace_name(self, key):
         return f"{self.prefix}-{key}"
@@ -161,6 +184,7 @@ class Config:
                 key: {
                     "displayName": self.workspace_name(key),
                     "domain": domain,
+                    "capacity_id": self.workspace_capacities[key],
                     "groups": {
                         role: self.groups.get(key, {}).get(role, self.group_name(key, role))
                         for role in ROLES

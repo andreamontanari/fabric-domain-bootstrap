@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TENANT = "11111111-1111-4111-8111-111111111111"
 CAPACITY = "22222222-2222-4222-8222-222222222222"
 OWNER = "33333333-3333-4333-8333-333333333333"
+DOMAIN_CAPACITY = "44444444-4444-4444-8444-444444444444"
+WORKSPACE_CAPACITY = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
 
 def raw_config():
@@ -73,6 +75,11 @@ class ConfigTests(Fixture):
             {"organization_prefix": None},
             {"organization_prefix": "A"},
             {"capacity_id": "not-a-guid"},
+            {"domain_capacity_ids": None},
+            {"domain_capacity_ids": {"unknown": CAPACITY}},
+            {"domain_capacity_ids": {"sales": "/subscriptions/not-a-fabric-guid"}},
+            {"workspace_capacity_ids": {"it-governance-dev": None}},
+            {"workspace_capacity_ids": {"sales-project01-prod": CAPACITY}},
             {"tenant_id": 1},
             {"unknown": True},
             {"group_owner_object_ids": []},
@@ -146,6 +153,7 @@ class ConfigTests(Fixture):
 class FakeClient:
     def __init__(self):
         self.domains, self.workspaces, self.groups, self.assignments = {}, {}, {}, {}
+        self.capacities = dict.fromkeys((CAPACITY, DOMAIN_CAPACITY, WORKSPACE_CAPACITY), "Active")
         self.calls = []
         self.fail_at = None
         self.posts = 0
@@ -167,6 +175,11 @@ class FakeClient:
     def request(self, service, method, path, body=None, params=None):
         self.calls.append((method, service, path, copy.deepcopy(body)))
         parts = path.split("?")[0].strip("/").split("/")
+        if method == "GET" and parts[0] == "capacities":
+            capacity_id = parts[1]
+            if capacity_id not in self.capacities:
+                raise ApiError(method, 404)
+            return {"id": capacity_id, "state": self.capacities[capacity_id]}
         if parts[:2] == ["admin", "domains"]:
             store, index = self.domains, 2
         elif parts[0] == "groups":
@@ -269,6 +282,80 @@ class ReconcileTests(Fixture):
         self.client.groups[record["id"]]["securityEnabled"] = False
         with self.assertRaisesRegex(BootstrapError, "securityEnabled"):
             self.run_reconciler(config=Config.parse(raw))
+
+    def test_capacity_overrides_apply_to_creates_and_move_only_affected_workspaces(self):
+        raw = raw_config() | {
+            "domain_capacity_ids": {"it": DOMAIN_CAPACITY, "sales": DOMAIN_CAPACITY},
+            "workspace_capacity_ids": {"sales-global-prod": WORKSPACE_CAPACITY.upper()},
+        }
+        config = Config.parse(raw)
+        expected = {
+            "it-governance-dev": DOMAIN_CAPACITY,
+            "sales-global-dev": DOMAIN_CAPACITY,
+            "sales-global-prod": WORKSPACE_CAPACITY,
+            "finance-global-dev": CAPACITY,
+        }
+        topology = config.topology()["workspaces"]
+        report = self.run_reconciler(config=config)
+        created = {
+            item["key"]: item["capacity_id"] for item in report if item["kind"] == "workspaces"
+        }
+        self.assertCountEqual(
+            [call[2] for call in self.client.calls if call[2].startswith("/capacities/")],
+            [f"/capacities/{capacity_id}" for capacity_id in set(expected.values())],
+        )
+        inventory = read_json(self.path)
+        for key, capacity_id in expected.items():
+            workspace_id = inventory["workspaces"][key]["id"]
+            self.assertEqual(self.client.workspaces[workspace_id]["capacityId"], capacity_id)
+            self.assertEqual(created[key], capacity_id)
+            self.assertEqual(topology[key]["capacity_id"], capacity_id)
+
+        key = "sales-global-prod"
+        workspace_id = inventory["workspaces"][key]["id"]
+        original_workspace = self.client.workspaces[workspace_id].copy()
+        original_assignments = copy.deepcopy(self.client.assignments[workspace_id])
+        posts = self.client.posts
+        raw["workspace_capacity_ids"] = {}
+        config = Config.parse(raw)
+        report = self.run_reconciler(False, config=config)
+        self.assertEqual(self.client.posts, posts)
+        self.assertEqual(
+            [item for item in report if item["action"] != "reuse"],
+            [
+                {
+                    "action": "update",
+                    "kind": "capacity",
+                    "key": key,
+                    "id": workspace_id,
+                    "from_capacity_id": WORKSPACE_CAPACITY,
+                    "capacity_id": DOMAIN_CAPACITY,
+                }
+            ],
+        )
+        self.run_reconciler(config=config)
+        self.assertEqual(self.client.posts, posts + 1)
+        self.assertEqual(
+            self.client.workspaces[workspace_id],
+            original_workspace | {"capacityId": DOMAIN_CAPACITY},
+        )
+        self.assertEqual(self.client.assignments[workspace_id], original_assignments)
+        self.assertEqual(read_json(self.path), inventory)
+        self.assertTrue(
+            all(item["action"] == "reuse" for item in self.run_reconciler(config=config))
+        )
+        self.assertEqual(self.client.posts, posts + 1)
+
+    def test_inactive_or_inaccessible_target_blocks_writes(self):
+        config = Config.parse(raw_config() | {"domain_capacity_ids": {"sales": DOMAIN_CAPACITY}})
+        self.client.capacities[DOMAIN_CAPACITY] = "Inactive"
+        with self.assertRaisesRegex(BootstrapError, "must be Active"):
+            self.run_reconciler(config=config)
+        del self.client.capacities[DOMAIN_CAPACITY]
+        with self.assertRaisesRegex(BootstrapError, r"Target Fabric capacity .*\(HTTP 404"):
+            self.run_reconciler(config=config)
+        self.assertEqual(self.client.posts, 0)
+        self.assertFalse(self.path.exists())
 
     def test_conflict_requires_explicit_unique_adoption(self):
         object_id = str(uuid4())

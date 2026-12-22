@@ -115,11 +115,25 @@ class Reconciler:
 
     def plan(self):
         cfg = self.config
+        for capacity_id in sorted(set(cfg.workspace_capacities.values())):
+            try:
+                capacity = self.client.request("fabric", "GET", f"/capacities/{capacity_id}")
+            except ApiError as exc:
+                raise BootstrapError(f"Target Fabric capacity {capacity_id}: {exc}") from exc
+            if guid(capacity.get("id"), "Fabric capacity response ID") != capacity_id:
+                raise BootstrapError(f"Target Fabric capacity {capacity_id}: response ID mismatch")
+            if capacity.get("state") != "Active":
+                raise BootstrapError(f"Target Fabric capacity {capacity_id} must be Active")
+
         domains = {key: self.resolve("domains", key, name) for key, name in cfg.domains.items()}
         for key, domain in cfg.workspaces.items():
             workspace = self.resolve("workspaces", key, cfg.workspace_name(key))
-            if "id" in workspace and (workspace.get("capacityId") or "").lower() != cfg.capacity_id:
-                self.action("update", "capacity", key, workspace)
+            capacity_id = cfg.workspace_capacities[key]
+            current_capacity_id = workspace.get("capacityId")
+            if "id" in workspace and (current_capacity_id or "").lower() != capacity_id:
+                self.action(
+                    "update", "capacity", key, workspace, from_capacity_id=current_capacity_id
+                )
             if (
                 "id" in workspace
                 and (workspace.get("domainId") or "").lower()
@@ -175,6 +189,16 @@ class Reconciler:
                 "key": item["key"],
                 "id": item["object"].get("id"),
                 **(
+                    {"capacity_id": self.config.workspace_capacities[item["key"]]}
+                    if item["kind"] in ("workspaces", "capacity")
+                    else {}
+                ),
+                **(
+                    {"from_capacity_id": item["from_capacity_id"]}
+                    if item["kind"] == "capacity"
+                    else {}
+                ),
+                **(
                     {"principal_id": item["group"].get("id"), "role": item["role"]}
                     if item["kind"] == "role_assignment"
                     else {}
@@ -191,7 +215,8 @@ class Reconciler:
                 if action == "create":
                     body = {"displayName": obj["displayName"]}
                     if kind == "workspaces":
-                        body.update(capacityId=cfg.capacity_id, domainId=obj["_domain"]["id"])
+                        capacity_id = cfg.workspace_capacities[item["key"]]
+                        body.update(capacityId=capacity_id, domainId=obj["_domain"]["id"])
                     if kind == "groups":
                         name = obj["displayName"]
                         nickname = name[:47] + "-" + hashlib.sha256(name.encode()).hexdigest()[:16]
@@ -218,18 +243,19 @@ class Reconciler:
                     finally:
                         self.state.record(kind, item["key"], obj, item["mode"])
                     if kind == "workspaces":
-                        self.wait_workspace(obj["id"], "capacityId", cfg.capacity_id)
+                        self.wait_workspace(obj["id"], "capacityId", capacity_id)
                         self.wait_workspace(obj["id"], "domainId", obj["_domain"]["id"])
                 elif item["checkpoint"]:
                     self.state.record(kind, item["key"], obj, item["mode"])
             elif kind == "capacity":
+                capacity_id = cfg.workspace_capacities[item["key"]]
                 self.client.request(
                     "fabric",
                     "POST",
                     f"/workspaces/{obj['id']}/assignToCapacity",
-                    {"capacityId": cfg.capacity_id},
+                    {"capacityId": capacity_id},
                 )
-                self.wait_workspace(obj["id"], "capacityId", cfg.capacity_id)
+                self.wait_workspace(obj["id"], "capacityId", capacity_id)
             elif kind == "domain_assignment":
                 self.client.request(
                     "fabric",

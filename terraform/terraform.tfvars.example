@@ -1,6 +1,10 @@
 organization_prefix = "contoso"
 capacity_id         = "11111111-1111-1111-1111-111111111111" # Replace with the real Fabric capacity GUID.
 
+# Optional: workspace override > domain override > default capacity_id.
+# domain_capacity_ids    = { sales = "22222222-2222-2222-2222-222222222222" }
+# workspace_capacity_ids = { sales-global-prod = "33333333-3333-3333-3333-333333333333" }
+
 # Omit domains entirely to use the four default business domains.
 # When supplied, this map REPLACES the defaults; include all desired domains.
 domains = {

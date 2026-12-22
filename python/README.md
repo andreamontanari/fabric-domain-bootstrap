@@ -27,7 +27,7 @@ Domains: `<organization_prefix>-<display_name>`, such as `contoso-R&D`.
 Groups: `sg-<workspace-name>-<admin|member|contributor|viewer>`.
 The four lowercase role keys map to Fabric `Admin`, `Member`, `Contributor`, `Viewer`.
 
-Domains organize governance but **are not security boundaries**. All workspaces share one capacity, including dev and prod: there is no compute or failure isolation. An IT ingestion workspace is provisioned, not an ingestion pipeline.
+Domains organize governance but **are not security boundaries**. Workspaces share one capacity by default, including dev and prod. Use capacity overrides where separate compute is needed. An IT ingestion workspace is provisioned, not an ingestion pipeline.
 
 ## Install
 
@@ -53,7 +53,9 @@ The binary-only dependency flag avoids native cryptography builds, particularly 
 | Key | How to configure |
 |---|---|
 | `tenant_id` | Required Entra tenant GUID. Authenticate to this same tenant. |
-| `capacity_id` | Required existing, active, paid Fabric capacity **GUID**, not its Azure ARM resource ID. Every workspace uses it. No capacity is created or purchased. |
+| `capacity_id` | Required fallback: existing, active, paid Fabric capacity **GUID**, not its Azure ARM resource ID. No capacity is created or purchased. |
+| `domain_capacity_ids` | Optional capacity GUIDs by configured domain slug, including `it`. |
+| `workspace_capacity_ids` | Optional capacity GUIDs by configured workspace key, without the organization prefix. |
 | `organization_prefix` | Defaults to `contoso`; 2-24 lowercase letters/digits, beginning with a letter. Treat it as a stable deployment identity. |
 | `domains` | Optional map keyed by stable business-domain slugs. Omit for Sales, Finance, Marketing and R&D defaults. When provided, it **replaces**, rather than merges into, the default business map. IT is always added separately. |
 | `domains.<slug>.display_name` | Human-readable label, such as `R&D`. The complete `<prefix>-<display_name>` domain name must fit Fabric's 40-character limit. Names must be unique ignoring case; IT is reserved. |
@@ -101,6 +103,21 @@ Place that object under `workspace_group_ids`. Existing groups retain their owne
 
 Unknown configuration keys and invalid types are rejected to prevent typos from silently changing the deployment.
 
+### Capacity placement
+
+Workspace overrides take precedence over domain overrides, then the required fallback. For example, add these maps to a private configuration to place Sales on one capacity and its Global Prod workspace on another:
+
+```json
+{
+  "domain_capacity_ids": {"sales": "22222222-2222-2222-2222-222222222222"},
+  "workspace_capacity_ids": {"sales-global-prod": "33333333-3333-3333-3333-333333333333"}
+}
+```
+
+Use real GUIDs for existing capacities. `validate` lists the effective capacity of every workspace; online plan and apply check that each distinct target is visible and active. The plan reports current and target capacity IDs for existing workspaces that would move. Keep the existing inventory when changing placement; workspace IDs, domain membership and role assignments are not changed by a capacity-only update.
+
+Pilot moves in non-production. The caller needs workspace Admin and target-capacity Contributor or Admin for [reassignment](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/assign-to-capacity); non-Power BI Fabric items cannot move across regions.
+
 ## Authentication and permissions
 
 For an interactive evaluation:
@@ -114,6 +131,7 @@ The default credential is Azure CLI, bound to the configured tenant. This option
 Arrange these approvals before an online plan/apply:
 
 - Fabric administrator authority for domain administration, workspace creation permission, capacity Contributor/Admin permission and the appropriate Fabric API/admin API service-principal tenant settings for unattended identities.
+- For delegated capacity preflight, grant `Capacity.Read.All` or `Capacity.ReadWrite.All` as required by [Get Capacity](https://learn.microsoft.com/en-us/rest/api/fabric/core/capacities/get-capacity).
 - Workspace Admin authority to grant all four roles. The creator normally obtains Admin access to newly created workspaces; existing/adopted workspaces require appropriate existing access.
 - For Graph group discovery/validation (even with only reused groups), approve group read, for example `Group.Read.All`. For create, [Graph documents](https://learn.microsoft.com/en-us/graph/api/group-post-groups?view=graph-rest-1.0#permissions) delegated `Group.ReadWrite.All` or application `Group.Create` with admin consent. `Group.Create` alone does not cover discovery. For delegated use, the signed-in user also needs authority to create groups in the tenant.
 - Owner object IDs must identify valid, approved owners in the same tenant. With application `Group.Create`, also approve `User.Read.All` when binding user owners or `Application.Read.All` for other service principals (`Directory.Read.All` covers either). Avoid blanket directory write permissions. Supply ordinary security groups, not role-assignable groups unless deliberately designed and separately authorized.

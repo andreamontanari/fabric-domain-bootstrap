@@ -1,4 +1,10 @@
-mock_provider "fabric" {}
+mock_provider "fabric" {
+  mock_data "fabric_capacity" {
+    defaults = {
+      state = "Active"
+    }
+  }
+}
 mock_provider "azuread" {
   mock_data "azuread_client_config" {
     defaults = {
@@ -39,6 +45,74 @@ run "default_topology" {
     condition     = fabric_domain.this["rnd"].display_name == "contoso-R&D"
     error_message = "R&D must retain its human-readable domain label and safe rnd slug."
   }
+
+  assert {
+    condition     = alltrue([for workspace in output.workspace_inventory : workspace.capacity_id == var.capacity_id]) && output.shared_capacity_id == var.capacity_id
+    error_message = "Legacy configurations must put every workspace on the default capacity."
+  }
+}
+
+run "mixed_capacity_placement" {
+  command = plan
+
+  variables {
+    domain_capacity_ids = {
+      it    = "22222222-2222-2222-2222-222222222222"
+      sales = "33333333-3333-3333-3333-333333333333"
+    }
+    workspace_capacity_ids = {
+      sales-global-prod   = "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"
+      finance-global-prod = "22222222-2222-2222-2222-222222222222"
+    }
+  }
+
+  assert {
+    condition = (
+      output.workspace_inventory["it-governance-prod"].capacity_id == var.domain_capacity_ids["it"] &&
+      output.workspace_inventory["sales-project01-dev"].capacity_id == var.domain_capacity_ids["sales"] &&
+      output.workspace_inventory["sales-global-prod"].capacity_id == lower(var.workspace_capacity_ids["sales-global-prod"]) &&
+      output.workspace_inventory["finance-global-prod"].capacity_id == var.workspace_capacity_ids["finance-global-prod"] &&
+      output.workspace_inventory["finance-global-dev"].capacity_id == var.capacity_id &&
+      output.shared_capacity_id == null &&
+      length(data.fabric_capacity.target) == 4 &&
+      length(output.workspace_inventory) == 16
+    )
+    error_message = "Workspace overrides must win over domain overrides, which must win over the fallback. Preflight each distinct target once."
+  }
+}
+
+run "reject_unknown_capacity_override_keys" {
+  command = plan
+
+  variables {
+    domain_capacity_ids    = { unknown = "22222222-2222-2222-2222-222222222222" }
+    workspace_capacity_ids = { sales-project01-prod = "22222222-2222-2222-2222-222222222222" }
+  }
+  expect_failures = [var.domain_capacity_ids, var.workspace_capacity_ids]
+}
+
+run "reject_invalid_capacity_override_ids" {
+  command = plan
+
+  variables {
+    domain_capacity_ids    = { sales = "/subscriptions/not-a-fabric-guid" }
+    workspace_capacity_ids = { sales-global-dev = null }
+  }
+  expect_failures = [var.domain_capacity_ids, var.workspace_capacity_ids]
+}
+
+run "reject_inactive_target_capacity" {
+  command = plan
+
+  override_data {
+    target = data.fabric_capacity.target["22222222-2222-2222-2222-222222222222"]
+    values = { state = "Inactive" }
+  }
+
+  variables {
+    domain_capacity_ids = { sales = "22222222-2222-2222-2222-222222222222" }
+  }
+  expect_failures = [data.fabric_capacity.target]
 }
 
 run "projects_and_production" {

@@ -10,6 +10,7 @@ output "workspace_inventory" {
       id           = workspace.id
       display_name = workspace.display_name
       domain_id    = fabric_domain.this[local.workspaces[key].domain].id
+      capacity_id  = local.workspace_capacity_ids[key]
       group_ids    = workspace.group_ids
       purpose      = local.workspaces[key].purpose
       environment  = local.workspaces[key].environment
@@ -18,6 +19,6 @@ output "workspace_inventory" {
 }
 
 output "shared_capacity_id" {
-  description = "Existing capacity used by all managed workspaces."
-  value       = var.capacity_id
+  description = "Capacity used by all managed workspaces when they share one; null when capacities differ."
+  value       = length(data.fabric_capacity.target) == 1 ? one(keys(data.fabric_capacity.target)) : null
 }
