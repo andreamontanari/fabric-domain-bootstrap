@@ -13,6 +13,7 @@ terraform.tfstate.d/
 *.tfvars.json
 backend.hcl
 /terraform/backend.tf
+/terraform/capacity/backend.tf
 crash.log
 crash.*.log
 .terraform.tfstate.lock.info

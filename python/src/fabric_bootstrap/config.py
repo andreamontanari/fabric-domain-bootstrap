@@ -2,7 +2,11 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from .capacity import CapacitySetup
 
 
 class BootstrapError(Exception):
@@ -63,32 +67,37 @@ def read_json(path):
 @dataclass(frozen=True)
 class Config:
     tenant_id: str
-    capacity_id: str
+    capacity_id: str | None
     prefix: str
     owners: list
     domains: dict
     workspaces: dict
     workspace_capacities: dict
     groups: dict
+    capacity_setup: "CapacitySetup | None" = None
 
     @classmethod
     def parse(cls, raw):
-        required = ("tenant_id", "capacity_id", "group_owner_object_ids")
+        aliases = {"capacities", "capacity_placement", "capacity_provisioning"}
+        direct = {"capacity_id", "domain_capacity_ids", "workspace_capacity_ids"}
+        required = ("tenant_id", "group_owner_object_ids")
         object_keys(
             raw,
             (
                 *required,
                 "organization_prefix",
                 "domains",
-                "domain_capacity_ids",
-                "workspace_capacity_ids",
                 "workspace_group_ids",
+                *aliases,
+                *direct,
             ),
             "config",
             required,
         )
         tenant = guid(raw["tenant_id"], "tenant_id")
-        capacity = guid(raw["capacity_id"], "capacity_id")
+        if aliases & raw.keys() and direct & raw.keys():
+            raise BootstrapError("Do not mix direct capacity GUIDs with capacity aliases")
+        capacity = None if aliases & raw.keys() else guid(raw.get("capacity_id"), "capacity_id")
         prefix = slug(raw.get("organization_prefix", "contoso"), 24, "organization_prefix")
         owners = raw["group_owner_object_ids"]
         if not isinstance(owners, list):
@@ -165,9 +174,28 @@ class Config:
             raise BootstrapError(
                 "Explicit group_owner_object_ids required when any groups are created"
             )
-        return cls(
+        config = cls(
             tenant, capacity, prefix, owners, labels, workspaces, effective_capacities, groups
         )
+        if capacity is None:
+            from .capacity import CapacitySetup
+
+            setup = CapacitySetup.parse(raw, labels, workspaces)
+            return setup.resolve(
+                cls(
+                    tenant,
+                    capacity,
+                    prefix,
+                    owners,
+                    labels,
+                    workspaces,
+                    effective_capacities,
+                    groups,
+                    setup,
+                ),
+                setup.existing,
+            )
+        return config
 
     def workspace_name(self, key):
         return f"{self.prefix}-{key}"
@@ -185,6 +213,11 @@ class Config:
                     "displayName": self.workspace_name(key),
                     "domain": domain,
                     "capacity_id": self.workspace_capacities[key],
+                    **(
+                        {"capacity_alias": self.capacity_setup.workspace_aliases[key]}
+                        if self.capacity_setup
+                        else {}
+                    ),
                     "groups": {
                         role: self.groups.get(key, {}).get(role, self.group_name(key, role))
                         for role in ROLES

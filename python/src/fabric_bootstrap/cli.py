@@ -15,6 +15,11 @@ def main(argv=None):
     parser.add_argument("--config", required=True)
     parser.add_argument("--state-file", default="deployment-state.json")
     parser.add_argument("--adopt-existing", action="store_true")
+    parser.add_argument(
+        "--approve-capacity-create",
+        action="store_true",
+        help="Allow the apply command to create explicitly configured billable capacities",
+    )
     parser.add_argument("--auth", choices=("azure-cli", "workload-identity"), default="azure-cli")
     args = parser.parse_args(argv)
     try:
@@ -27,32 +32,51 @@ def main(argv=None):
         from .http import RestClient, credential_for
         from .reconcile import Reconciler
 
-        # Acquire the lock before loading state so a waiting run cannot use an old snapshot.
+        client = RestClient(credential_for(args.auth, config.tenant_id))
+
+        def preflight(state):
+            setup = config.capacity_setup
+            if setup is None:
+                reconciler = Reconciler(config, state, client, args.adopt_existing)
+                return reconciler, reconciler.plan(), None, []
+            from .capacity import CapacityProvisioner
+
+            provisioner = CapacityProvisioner(setup, client, config.tenant_id)
+            capacity_actions, ids = provisioner.plan()
+            reconciler = Reconciler(setup.resolve(config, ids), state, client, args.adopt_existing)
+            return reconciler, reconciler.plan(), provisioner, capacity_actions
+
         state = State(args.state_file, config)
         if args.command == "plan":
-            reconciler = Reconciler(
-                config,
-                state,
-                RestClient(credential_for(args.auth, config.tenant_id)),
-                args.adopt_existing,
-            )
+            _, actions, _, capacity_actions = preflight(state)
             print(
                 json.dumps(
-                    {"actions": reconciler.plan(), "inventory_path": str(state.path)}, indent=2
+                    {
+                        "actions": actions,
+                        "inventory_path": str(state.path),
+                        **({"capacity_actions": capacity_actions} if config.capacity_setup else {}),
+                    },
+                    indent=2,
                 )
             )
         else:
             with state.lock():
                 state = State(args.state_file, config)
+                reconciler, _, provisioner, capacity_actions = preflight(state)
+                if (
+                    any(item["action"] == "create" for item in capacity_actions)
+                    and not args.approve_capacity_create
+                ):
+                    raise BootstrapError(
+                        "Review the capacity plan, then pass --approve-capacity-create"
+                    )
                 # Persist an empty bound inventory and verify writability before any remote create.
                 state.save()
-                reconciler = Reconciler(
-                    config,
-                    state,
-                    RestClient(credential_for(args.auth, config.tenant_id)),
-                    args.adopt_existing,
-                )
-                reconciler.plan()
+                if provisioner is not None and capacity_actions:
+                    ids = provisioner.apply(capacity_actions)
+                    resolved = provisioner.setup.resolve(config, ids)
+                    reconciler = Reconciler(resolved, state, client, args.adopt_existing)
+                    reconciler.plan()
                 actions = reconciler.execute()
                 print(
                     json.dumps(

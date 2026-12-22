@@ -111,6 +111,26 @@ Replace the example IDs with existing Fabric capacity GUIDs known at plan time. 
 
 For an existing deployment, keep its state and review the plan for **in-place** capacity changes before applying. Pilot one non-production workspace first. Verify target capacity permissions and item compatibility; [non-Power BI Fabric items do not support cross-region migration](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/assign-to-capacity#limitations).
 
+## Provision capacities in the same workflow
+
+Use `Deploy.ps1` with PowerShell 7.2+, Terraform and Azure CLI. It runs the optional `capacity/` AzureRM stack before the existing workspace stack, without needing Python or manual GUID copying. Both roots keep separate state. The original workspace-only commands and `.tfvars` files still work.
+
+```powershell
+# From terraform/; sign in to the target tenant and replace the example values.
+New-Item -ItemType Directory -Force .local
+Copy-Item capacity.tfvars.json.example .local/sandbox.tfvars.json
+./Deploy.ps1 -Config .local/sandbox.tfvars.json -TenantId "<tenant-guid>"
+./Deploy.ps1 -Config .local/sandbox.tfvars.json -TenantId "<tenant-guid>" -Apply -ApproveCapacityCreate
+```
+
+In the JSON file, define each `capacities` alias with either `existing_id` (a Fabric GUID) or `create` (`name`, `region`, paid `sku`, `admins`, optional `tags`). `capacity_placement` selects aliases under `default`, `domains`, and `workspaces`; the workspace override wins. For all-new, point the default at a create alias. For existing-only, use existing aliases and omit `capacity_provisioning`; the AzureRM stage is skipped. Do not mix alias keys with direct GUID input keys. Do not put this wrapper input in an auto-loaded tfvars file.
+
+For create entries, supply `capacity_provisioning.subscription_id` and `resource_group_name` for an **existing resource group** in the Fabric tenant. Check [Azure RBAC, provider registration, region availability and quota](https://learn.microsoft.com/en-us/fabric/enterprise/buy-capacity) before buying. The deployment identity also needs access to list and assign the resulting Fabric capacities. Use approved capacity admins and cost-owner tags. Billing can begin before workspace deployment succeeds.
+
+The read-only workflow shows alias placement and the capacity plan. When it would create a capacity, Terraform cannot produce the real workspace plan until the new Fabric GUID is available. `-Apply -ApproveCapacityCreate` authorizes the reviewed capacity creation; the workspace stage prompts separately by default. Use `-AutoApprove` only in a preapproved deployment job. Existing capacities are checked before purchase. Capacity updates, deletion and replacement are blocked by the wrapper.
+
+For shared environments configure `backend.tf` independently in each root using its backend example, and supply separate backend HCL files with `-CapacityBackendConfig` and `-WorkspaceBackendConfig`. Use distinct keys and serialize the **whole workflow** per environment. If GUID discovery or workspace deployment fails, keep both states and rerun with the same configuration. If an Azure resource exists after an interrupted capacity apply but is missing from state, inspect it and recover/import the verified resource before retrying. Never run `terraform destroy` to clean up a failed workflow.
+
 ## State migration from the former flat layout
 
 New deployments start directly in `terraform/`. If you already applied an earlier copy from the repository root, preserve that stack's state before running any plan or apply:

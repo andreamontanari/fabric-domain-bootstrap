@@ -37,6 +37,14 @@ jobs:
         run: terraform validate -no-color
       - name: Run mocked provider tests (no tenant credentials)
         run: terraform test -no-color
+      - name: Validate optional Azure capacity stack
+        run: |
+          terraform -chdir=capacity init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=capacity validate -no-color
+          terraform -chdir=capacity test -no-color
+      - name: Run mocked capacity workflow checks
+        shell: pwsh
+        run: ./tests/deployment-workflow.ps1
       - name: Verify generated documentation
         shell: bash
         run: |
@@ -81,4 +89,6 @@ jobs:
       - name: Run mocked Python tests
         run: python -m unittest discover -s tests -v
       - name: Validate example configuration without credentials
-        run: python -m fabric_bootstrap validate --config config.example.json
+        run: |
+          python -m fabric_bootstrap validate --config config.example.json
+          python -m fabric_bootstrap validate --config config.capacity.example.json

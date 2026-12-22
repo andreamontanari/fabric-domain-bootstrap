@@ -1,6 +1,6 @@
 # Deployment preconfiguration
 
-Choose **one** option per deployment. Both need an approved target Microsoft Entra tenant, an existing active paid Fabric capacity and its **Fabric GUID** (not an Azure ARM resource ID), and approval for the topology, capacity use, and group access. Neither creates the capacity. Use a distinct deployment identity, configuration, and state/inventory for each target; never point both options at the same resources.
+Choose **one** option per deployment. Both need an approved target Microsoft Entra tenant and approval for topology, capacity use, and group access. Reuse an existing active capacity by its **Fabric GUID** (not an Azure ARM resource ID), or opt in to capacity provisioning with the [Terraform workflow](../terraform/README.md#provision-capacities-in-the-same-workflow) or [Python workflow](../python/README.md#provision-capacities-in-the-same-workflow). Keep each target's configuration and state/inventory distinct and never point both tools at the same managed resources.
 
 ## Local file conventions
 
