@@ -104,7 +104,7 @@ Treat the prefix and map keys as deployment identities. Review migration before 
 | Example file | [terraform/terraform.tfvars.example](terraform/terraform.tfvars.example) | [python/config.example.json](python/config.example.json) |
 | Organization prefix | `organization_prefix` | `organization_prefix` |
 | Direct GUID mode | `capacity_id`, `domain_capacity_ids`, `workspace_capacity_ids` | `capacity_id`, `domain_capacity_ids`, `workspace_capacity_ids` |
-| Alias mode (reuse, create, or mix) | [Capacity workflow inputs](terraform/capacity.tfvars.json.example) | [Capacity workflow config](python/config.capacity.example.json) |
+| Capacity provisioning examples | [Existing only](terraform/capacity.existing.tfvars.example) · [All new](terraform/capacity.new.tfvars.example) · [Mixed](terraform/capacity.mixed.tfvars.example) | [Capacity workflow config](python/config.capacity.example.json) |
 | Entra tenant | Azure/Fabric provider credentials | Required `tenant_id` in JSON |
 | Business domains | `domains` map | `domains` JSON object |
 | Production workspace | Project `production_enabled = true` | Project `"production_enabled": true` |

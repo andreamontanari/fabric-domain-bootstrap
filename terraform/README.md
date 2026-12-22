@@ -116,18 +116,28 @@ For an existing deployment, keep its state and review the plan for **in-place** 
 
 Use the same Terraform root and backend for capacities, domains and workspaces. The original workspace-only commands and `.tfvars` files still work without Azure capacity-management permissions. For new capacity creation, AzAPI manages the Azure resources and Terraform runs an internal read-only Azure CLI lookup through PowerShell 7.2+ (`pwsh` on `PATH`); there is no separate script to run.
 
+Choose one sample variable file per environment:
+
+| Scenario | Sample | Result |
+| --- | --- | --- |
+| Existing only | [`capacity.existing.tfvars.example`](capacity.existing.tfvars.example) | Reuse Fabric GUIDs at the default, domain, and workspace levels. |
+| All new | [`capacity.new.tfvars.example`](capacity.new.tfvars.example) | Create a shared capacity, a Sales capacity, and a dedicated Sales Global Prod capacity. |
+| Mixed | [`capacity.mixed.tfvars.example`](capacity.mixed.tfvars.example) | Reuse the shared capacity and create a Sales capacity; Sales Global Prod stays on the shared capacity. |
+
+Copy the chosen sample to a private `.tfvars` file and replace its placeholder values. Don't load it alongside a `terraform.tfvars` or `*.auto.tfvars` file that sets conflicting capacity inputs: Terraform loads those automatically even with `-var-file`. If you prefer JSON, the [mixed JSON sample](capacity.tfvars.json.example) is still available.
+
 ```powershell
 # From terraform/; sign in to the target tenant and replace the example values.
 New-Item -ItemType Directory -Force .local
-Copy-Item capacity.tfvars.json.example .local/sandbox.tfvars.json
+Copy-Item capacity.mixed.tfvars.example .local/sandbox.tfvars
 terraform init -lockfile=readonly
-terraform plan -var-file=".local/sandbox.tfvars.json" -out=".local/sandbox.tfplan"
+terraform plan -var-file=".local/sandbox.tfvars" -out=".local/sandbox.tfplan"
 terraform show ".local/sandbox.tfplan"
 # Apply the reviewed plan only after approving any billable capacity changes.
 terraform apply ".local/sandbox.tfplan"
 ```
 
-In the JSON file, define each `capacities` alias with either `existing_id` (a Fabric GUID) or `create` (`name`, `region`, paid `sku`, `admins`, optional `tags`). `capacity_placement` selects aliases under `default`, `domains`, and `workspaces`; the workspace override wins. For all-new, point the default at a create alias. For existing-only, use existing aliases and omit `capacity_provisioning`. Do not mix alias keys with direct GUID input keys.
+In an alias-based file, define each `capacities` alias with either `existing_id` (a Fabric GUID) or `create` (`name`, `region`, paid `sku`, `admins`, optional `tags`). `capacity_placement` selects aliases under `default`, `domains`, and `workspaces`; the workspace override wins. Existing-only environments can use direct GUIDs as shown above, or use only existing aliases and omit `capacity_provisioning`. Do not mix alias keys with direct GUID input keys in one environment.
 
 For create entries, supply `capacity_provisioning.subscription_id`, `resource_group_name`, and `tenant_id` for an **existing resource group** in the Fabric tenant. Check [Azure RBAC, provider registration, region availability and quota](https://learn.microsoft.com/en-us/fabric/enterprise/buy-capacity) before buying. Sign in with Azure CLI in that tenant using an identity that can list the resulting Fabric capacities; an OIDC-only provider configuration does not authenticate the lookup. Use approved capacity admins and cost-owner tags. Billing can begin before workspace deployment succeeds.
 
