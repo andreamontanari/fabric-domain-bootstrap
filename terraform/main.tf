@@ -45,17 +45,24 @@ locals {
     } }
   )
 
-  workspace_capacity_ids = {
-    for key, workspace in local.workspaces : key => lower(coalesce(
+  direct_capacity_ids = {
+    for key, workspace in local.workspaces : key => try(lower(coalesce(
       lookup(var.workspace_capacity_ids, key, null),
       lookup(var.domain_capacity_ids, workspace.domain, null),
       var.capacity_id
-    ))
+    )), null)
+  }
+  workspace_capacity_ids = var.capacity_placement == null ? local.direct_capacity_ids : {
+    for key, alias in local.workspace_capacity_aliases : key => (
+      contains(keys(local.creates), alias == null ? "" : alias) ?
+      try(lower(data.external.fabric_capacity[alias].result.fabric_id), null) :
+      try(lower(var.capacities[alias].existing_id), null)
+    )
   }
 }
 
 data "fabric_capacity" "target" {
-  for_each = toset(values(local.workspace_capacity_ids))
+  for_each = local.existing_capacity_ids
   id       = each.key
 
   lifecycle {
@@ -75,6 +82,8 @@ resource "fabric_domain" "this" {
   lifecycle {
     prevent_destroy = true
   }
+
+  depends_on = [data.fabric_capacity.target, data.external.fabric_capacity]
 }
 
 module "workspace" {
@@ -87,7 +96,7 @@ module "workspace" {
   existing_group_ids     = lookup(var.workspace_group_ids, each.key, {})
   group_owner_object_ids = var.group_owner_object_ids
 
-  depends_on = [data.fabric_capacity.target]
+  depends_on = [data.fabric_capacity.target, data.external.fabric_capacity]
 }
 
 resource "fabric_domain_workspace_assignments" "this" {

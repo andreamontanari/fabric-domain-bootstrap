@@ -27,7 +27,7 @@ Choose the deployment option that fits the target environment:
 | **New capacities only** | Declare the Azure capacities to create. The workflow provisions them first, then waits for their Fabric GUIDs and active status before deploying domains and workspaces. |
 | **Mixed** | Use both types as placement targets. For example, keep a shared capacity and provision a dedicated capacity for Sales or for one production workspace. |
 
-Use the [Terraform capacity workflow](terraform/README.md#provision-capacities-in-the-same-workflow) or the [Python capacity workflow](python/README.md#provision-capacities-in-the-same-workflow). Both require explicit approval for billable capacity creation. Existing-capacity users can keep the quick starts below.
+Use the [Terraform capacity workflow](terraform/README.md#provision-capacities-in-the-same-workflow) or the independent [Python capacity workflow](python/README.md#provision-capacities-in-the-same-workflow). Terraform uses one state and standard `terraform plan` and `terraform apply` commands for capacities, domains, workspaces, and access assignments. Review and approve any billable capacity creation before applying. Existing-capacity users can keep the quick starts below.
 
 ### Terraform
 
@@ -121,7 +121,7 @@ The default topology provisions **5 domains, 16 workspaces, and 64 group role as
 
 ![Fabric topology and example capacity placement: IT, Finance, Marketing, and R&D use the shared default. Sales uses its domain capacity, except Sales Global Prod, which uses a dedicated workspace capacity.](docs/fabric-domain-workspace-topology.png)
 
-*Example for Terraform or Python. Placement precedence is workspace override, then domain override, then shared default. Optional Project Prod workspaces are not part of the 16-workspace default.*
+*Example for Terraform or Python. Each capacity shown can be reused or provisioned before workspace deployment. Placement precedence is workspace override, then domain override, then shared default. Optional Project Prod workspaces are not part of the 16-workspace default.*
 
 ```text
 Default placement: existing shared Fabric capacity (capacity_id)

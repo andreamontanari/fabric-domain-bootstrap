@@ -20,5 +20,5 @@ output "workspace_inventory" {
 
 output "shared_capacity_id" {
   description = "Capacity used by all managed workspaces when they share one; null when capacities differ."
-  value       = length(data.fabric_capacity.target) == 1 ? one(keys(data.fabric_capacity.target)) : null
+  value       = length(distinct(values(local.workspace_capacity_ids))) == 1 ? one(distinct(values(local.workspace_capacity_ids))) : null
 }

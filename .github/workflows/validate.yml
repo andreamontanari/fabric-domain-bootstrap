@@ -37,14 +37,9 @@ jobs:
         run: terraform validate -no-color
       - name: Run mocked provider tests (no tenant credentials)
         run: terraform test -no-color
-      - name: Validate optional Azure capacity stack
-        run: |
-          terraform -chdir=capacity init -backend=false -input=false -lockfile=readonly
-          terraform -chdir=capacity validate -no-color
-          terraform -chdir=capacity test -no-color
-      - name: Run mocked capacity workflow checks
+      - name: Verify Fabric capacity resolution (no tenant credentials)
         shell: pwsh
-        run: ./tests/deployment-workflow.ps1
+        run: ./tests/resolve-fabric-capacity.ps1
       - name: Verify generated documentation
         shell: bash
         run: |
