@@ -1,6 +1,6 @@
 # Microsoft Fabric Domain Bootstrap with Terraform
 
-Terraform template for a scalable **organizational foundation**, not a complete enterprise landing zone. Creates five Fabric domains, **16 workspaces and 64 Entra security groups by default**, all on an existing shared capacity. Tenant policy, monitoring enrollment, data workloads, group membership and production certification remain explicit customer responsibilities.
+Terraform template for a scalable **organizational foundation**, not a complete enterprise landing zone. Creates five Fabric domains, **16 workspaces and 64 Entra security groups by default**, on one existing capacity unless placement is overridden. Tenant policy, monitoring enrollment, data workloads, group membership and production certification remain explicit customer responsibilities.
 
 ## Architecture and naming
 
@@ -27,7 +27,7 @@ Workspaces: `<organization>-<domain-slug>-<workload>-<dev|prod>`.
 Domains: `<organization>-<display-name>`, e.g. `contoso-R&D`.
 Groups: `sg-<workspace-name>-<admin|member|contributor|viewer>`.
 Every rendered domain name, including IT, is limited to 40 characters: the organization prefix, one hyphen, and the trimmed display name all count.
-Each workspace gets exactly four group role assignments, including IT. Domain grouping **does not grant access or provide security isolation**. Shared capacity also means dev/prod share compute, contention and failure impact.
+Each workspace gets exactly four group role assignments, including IT. Domain grouping **does not grant access or provide security isolation**. Dev and prod share compute and can contend when assigned to the same capacity.
 
 See [architecture and naming](docs/architecture.md) and [monitoring, permissions and operations](docs/operations.md). The IT workspaces provide destinations for your governance/ingestion solutions; they **do not automatically enable monitoring**. Capacity Metrics and Admin monitoring use separate Microsoft-created workspaces, outside this template.
 
@@ -92,6 +92,24 @@ terraform output -json workspace_inventory
 ```
 
 Do not upload plan/state files or real variable files. No live deployment is performed by this repository's CI.
+
+## Capacity placement
+
+`workspace_capacity_ids` overrides `domain_capacity_ids`, which overrides the required `capacity_id` fallback. Both maps are optional. Keys use configured domain slugs (including `it`) and workspace keys without the organization prefix (such as `sales-global-prod`). Project prod keys are valid only when their workspace is enabled.
+
+```hcl
+capacity_id = "11111111-1111-1111-1111-111111111111" # Default capacity
+domain_capacity_ids = {
+  sales = "22222222-2222-2222-2222-222222222222"
+}
+workspace_capacity_ids = {
+  sales-global-prod = "33333333-3333-3333-3333-333333333333"
+}
+```
+
+Replace the example IDs with existing Fabric capacity GUIDs known at plan time. Online plans check that each distinct target is visible and active. Review `workspace_inventory` for effective placement; `shared_capacity_id` has a value only when all workspaces use one capacity. No capacity is created, resized or purchased.
+
+For an existing deployment, keep its state and review the plan for **in-place** capacity changes before applying. Pilot one non-production workspace first. Verify target capacity permissions and item compatibility; [non-Power BI Fabric items do not support cross-region migration](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/assign-to-capacity#limitations).
 
 ## State migration from the former flat layout
 
@@ -175,15 +193,18 @@ Separate dev/prod capacities/states, PIM/access reviews, tenant governance, netw
 |------|------|
 | [fabric_domain.this](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/resources/domain) | resource |
 | [fabric_domain_workspace_assignments.this](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/resources/domain_workspace_assignments) | resource |
+| [fabric_capacity.target](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/data-sources/capacity) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| <a name="input_capacity_id"></a> [capacity\_id](#input\_capacity\_id) | Existing paid Fabric capacity GUID (not its Azure resource ID), shared by every workspace. | `string` | n/a | yes |
+| <a name="input_capacity_id"></a> [capacity\_id](#input\_capacity\_id) | Default existing paid Fabric capacity GUID (not its Azure resource ID) for workspaces without an override. | `string` | n/a | yes |
+| <a name="input_domain_capacity_ids"></a> [domain\_capacity\_ids](#input\_domain\_capacity\_ids) | Optional existing Fabric capacity GUIDs by domain slug, including it. Workspace overrides take precedence. | `map(string)` | `{}` | no |
 | <a name="input_domains"></a> [domains](#input\_domains) | Business domains keyed by stable lowercase slug; IT is managed separately. Each domain requires at least one project. Rendered domain names (organization prefix, hyphen and trimmed display name) must not exceed 40 characters. | <pre>map(object({<br/>    display_name = string<br/>    projects = map(object({<br/>      production_enabled = optional(bool, false)<br/>    }))<br/>  }))</pre> | <pre>{<br/>  "finance": {<br/>    "display_name": "Finance",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "marketing": {<br/>    "display_name": "Marketing",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "rnd": {<br/>    "display_name": "R&D",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "sales": {<br/>    "display_name": "Sales",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  }<br/>}</pre> | no |
 | <a name="input_group_owner_object_ids"></a> [group\_owner\_object\_ids](#input\_group\_owner\_object\_ids) | Owners of newly created groups. Empty defaults to the authenticated deployer's object ID; does not manage membership or existing groups. | `set(string)` | `[]` | no |
 | <a name="input_organization_prefix"></a> [organization\_prefix](#input\_organization\_prefix) | Organization naming prefix: 2-24 lowercase letters/digits, beginning with a letter. | `string` | `"contoso"` | no |
+| <a name="input_workspace_capacity_ids"></a> [workspace\_capacity\_ids](#input\_workspace\_capacity\_ids) | Optional existing Fabric capacity GUIDs by configured workspace key, overriding both the domain and default capacity. | `map(string)` | `{}` | no |
 | <a name="input_workspace_group_ids"></a> [workspace\_group\_ids](#input\_workspace\_group\_ids) | Optional existing groups by workspace key (e.g. sales-global-dev). Each entry must supply all four lowercase role keys; omitted workspaces get new groups. | `map(map(string))` | `{}` | no |
 
 ## Outputs
@@ -191,6 +212,6 @@ Separate dev/prod capacities/states, PIM/access reviews, tenant governance, netw
 | Name | Description |
 |------|-------------|
 | <a name="output_domain_ids"></a> [domain\_ids](#output\_domain\_ids) | Fabric domain IDs keyed by stable domain slug. |
-| <a name="output_shared_capacity_id"></a> [shared\_capacity\_id](#output\_shared\_capacity\_id) | Existing capacity used by all managed workspaces. |
+| <a name="output_shared_capacity_id"></a> [shared\_capacity\_id](#output\_shared\_capacity\_id) | Capacity used by all managed workspaces when they share one; null when capacities differ. |
 | <a name="output_workspace_inventory"></a> [workspace\_inventory](#output\_workspace\_inventory) | Workspace inventory for access reviews and manual monitoring enrollment; no telemetry is enabled automatically. |
 <!-- END_TF_DOCS -->

@@ -22,6 +22,8 @@ Ignore rules are not security controls and do not untrack files. Verify a new pr
 
 There is **no `.env` loader**. `.env` and `.env.*` are ignored as a precaution, not as supported setup files. Set the documented PowerShell `$env:` variables in the same shell that runs the commands, or inject them into the deployment job's environment. Keep tokens out of tfvars, backend HCL, JSON, shell logs and plans. Any federated token file must be created and protected by the approved runner (prefer a path outside the checkout); the examples do not generate tokens.
 
+Both deployment options accept optional [domain and workspace capacity overrides](../README.md#configuration). Use existing capacity GUIDs; keep `capacity_id` as the fallback.
+
 ## Terraform setup
 
 1. Install Terraform **>= 1.9.0, < 2.0.0** and Azure CLI for interactive use. Use the included provider lock file; Fabric `~> 1.16.0` runs with preview enabled, and AzureAD is `~> 3.10.0`. `terraform-docs` 0.20.x is only needed to regenerate or check generated docs.

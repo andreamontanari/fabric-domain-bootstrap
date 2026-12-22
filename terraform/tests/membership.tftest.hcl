@@ -1,4 +1,10 @@
-mock_provider "fabric" {}
+mock_provider "fabric" {
+  mock_data "fabric_capacity" {
+    defaults = {
+      state = "Active"
+    }
+  }
+}
 mock_provider "azuread" {}
 
 # Isolate root domain wiring from child resources; the child has its own tests.

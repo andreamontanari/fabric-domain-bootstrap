@@ -3,7 +3,7 @@
 [![Terraform >= 1.9, < 2.0](https://img.shields.io/badge/Terraform-1.9%2B%2C%20%3C%202.0-844FBA.svg)](https://developer.hashicorp.com/terraform)
 [![Python >= 3.11](https://img.shields.io/badge/Python-%3E%3D%203.11-3776AB.svg)](https://www.python.org/)
 
-Bootstrap multiple Microsoft Fabric domains on an existing capacity. Use Terraform or Python to provision domains, development and production workspaces, and Microsoft Entra security-group assignments.
+Bootstrap multiple Microsoft Fabric domains on existing capacity. Use Terraform or Python to provision domains, development and production workspaces, and Microsoft Entra security-group assignments. Use one shared capacity by default or override placement by domain or workspace.
 
 ![Microsoft Fabric Domain Bootstrap: five domains on one shared capacity, deployed with Terraform or Python](./header_repository.png)
 
@@ -93,7 +93,8 @@ Treat the prefix and map keys as deployment identities. Review migration before 
 | Configuration file | `terraform/terraform.tfvars` | `python/config.json` |
 | Example file | [terraform/terraform.tfvars.example](terraform/terraform.tfvars.example) | [python/config.example.json](python/config.example.json) |
 | Organization prefix | `organization_prefix` | `organization_prefix` |
-| Existing paid Fabric capacity GUID (not an ARM resource ID) | `capacity_id` | `capacity_id` |
+| Default existing paid Fabric capacity GUID (not an ARM resource ID) | `capacity_id` | `capacity_id` |
+| Optional capacity overrides | [`domain_capacity_ids` and `workspace_capacity_ids`](terraform/README.md#capacity-placement) | [`domain_capacity_ids` and `workspace_capacity_ids`](python/README.md#capacity-placement) |
 | Entra tenant | Azure/Fabric provider credentials | Required `tenant_id` in JSON |
 | Business domains | `domains` map | `domains` JSON object |
 | Production workspace | Project `production_enabled = true` | Project `"production_enabled": true` |
@@ -127,7 +128,7 @@ Each business domain:
 `-- <prefix>-<domain>-project01-dev [optional -prod]
 ```
 
-Domains organize governance, not access. Workspace and item permissions control access. All workspaces use the same supplied capacity, so development and production share compute and can contend for resources.
+Domains organize governance, not access. Workspace and item permissions control access. Workspaces on the same capacity share compute and can contend for resources. Capacity placement does not change domain membership or workspace role assignments.
 
 ### Workspace Role Assignments
 
