@@ -118,6 +118,24 @@ Use real GUIDs for existing capacities. `validate` lists the effective capacity 
 
 Pilot moves in non-production. The caller needs workspace Admin and target-capacity Contributor or Admin for [reassignment](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/assign-to-capacity); non-Power BI Fabric items cannot move across regions.
 
+## Provision capacities in the same workflow
+
+The Python CLI can provision Azure Fabric capacities without Terraform. Copy [the mixed example](config.capacity.example.json) to `.local/sandbox.json`, replace the placeholder values, and use the same commands and workspace inventory as before:
+
+```powershell
+python -m fabric_bootstrap validate --config .local/sandbox.json
+python -m fabric_bootstrap plan --config .local/sandbox.json --state-file .local/sandbox-inventory.json
+python -m fabric_bootstrap apply --config .local/sandbox.json --state-file .local/sandbox-inventory.json --approve-capacity-create
+```
+
+In alias mode, define each `capacities` entry with exactly one of `existing_id` (a Fabric GUID) or `create` (`name`, `region`, paid `sku`, `admins`, optional `tags`). `capacity_placement.default`, `.domains`, and `.workspaces` select aliases. Workspace overrides take precedence. For all-new, point the default at a create alias. For existing-only, omit `capacity_provisioning`; neither `plan` nor `apply` calls Azure Resource Manager. Do not mix alias keys with `capacity_id`, `domain_capacity_ids`, or `workspace_capacity_ids`.
+
+For create entries, `capacity_provisioning` requires `subscription_id`, an existing `resource_group_name`, and a stable, environment-specific `deployment_id` GUID (generate it once, for example with `New-Guid`). The CLI records it on created capacities using a reserved Azure tag and refuses to adopt unowned capacities or update existing specifications. Keep that ID stable and serialize runs targeting the same environment and Azure resource names; the inventory lock protects only processes sharing that file. Do not run Terraform and Python against the same Azure capacity for creation.
+
+Review [Azure RBAC, provider registration, region availability and quota](https://learn.microsoft.com/en-us/fabric/enterprise/buy-capacity), use approved admins and cost-owner tags, and grant Fabric visibility and assignment permissions. Azure Resource Manager and Fabric use distinct token audiences. Billing can begin before workspace deployment succeeds.
+
+`plan` is read-only. It lists proposed capacity creates and marks unresolved workspace targets by alias. `apply` requires `--approve-capacity-create` only if a purchase is needed. It checks existing capacity and workspace discovery before purchase, waits for Azure provisioning and Fabric availability, then replans and applies workspace changes. If discovery exceeds the wait or a later step fails, rerun with the same configuration and inventory. The CLI reuses an already created, matching capacity and never resizes, pauses or deletes it.
+
 ## Authentication and permissions
 
 For an interactive evaluation:

@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from .config import BootstrapError, guid
 
 BASES = {
+    "arm": "https://management.azure.com",
     "fabric": "https://api.fabric.microsoft.com/v1",
     "graph": "https://graph.microsoft.com/v1.0",
 }
@@ -35,12 +36,17 @@ class ApiError(BootstrapError):
             " POST was not replayed. Verify the service for successful creation; "
             "rerun with --adopt-existing only after reviewing any unrecorded objects."
             if method == "POST"
-            else ""
+            else (
+                " PUT was not replayed. Check the Azure resource and rerun with the same configuration."
+                if method == "PUT"
+                else ""
+            )
         )
         super().__init__(
             f"{method} failed (HTTP {status}, code {code or 'unavailable'}).{recovery}"
         )
         self.status = status
+        self.code = code
 
 
 class RestClient:
@@ -92,7 +98,8 @@ class RestClient:
         url = self.safe_url(service, path)
         for attempt in range(4):
             try:
-                scope = BASES[service].rsplit("/", 1)[0] + "/.default"
+                base = BASES[service]
+                scope = (base if service == "arm" else base.rsplit("/", 1)[0]) + "/.default"
                 token = self.credential.get_token(scope).token
             except AzureError:
                 raise BootstrapError(
@@ -114,7 +121,7 @@ class RestClient:
                     continue
                 raise ApiError(method, "transport-error") from None
             status = response.status_code
-            # A definitive throttling rejection is safe to replay; ambiguous POST failures are not.
+            # Retry a definitive throttle, but never replay a write after an ambiguous failure.
             if attempt < 3 and (status == 429 or (method in ("GET", "PATCH") and status >= 500)):
                 self.sleep(self.retry_delay(response, attempt))
                 continue

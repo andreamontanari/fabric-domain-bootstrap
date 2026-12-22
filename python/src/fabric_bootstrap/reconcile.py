@@ -115,7 +115,7 @@ class Reconciler:
 
     def plan(self):
         cfg = self.config
-        for capacity_id in sorted(set(cfg.workspace_capacities.values())):
+        for capacity_id in sorted(set(cfg.workspace_capacities.values()) - {None}):
             try:
                 capacity = self.client.request("fabric", "GET", f"/capacities/{capacity_id}")
             except ApiError as exc:
@@ -130,9 +130,15 @@ class Reconciler:
             workspace = self.resolve("workspaces", key, cfg.workspace_name(key))
             capacity_id = cfg.workspace_capacities[key]
             current_capacity_id = workspace.get("capacityId")
-            if "id" in workspace and (current_capacity_id or "").lower() != capacity_id:
+            if "id" in workspace and (
+                capacity_id is None or (current_capacity_id or "").lower() != capacity_id
+            ):
                 self.action(
-                    "update", "capacity", key, workspace, from_capacity_id=current_capacity_id
+                    "pending" if capacity_id is None else "update",
+                    "capacity",
+                    key,
+                    workspace,
+                    from_capacity_id=current_capacity_id,
                 )
             if (
                 "id" in workspace
@@ -194,6 +200,11 @@ class Reconciler:
                     else {}
                 ),
                 **(
+                    {"capacity_alias": self.config.capacity_setup.workspace_aliases[item["key"]]}
+                    if self.config.capacity_setup and item["kind"] in ("capacity", "workspaces")
+                    else {}
+                ),
+                **(
                     {"from_capacity_id": item["from_capacity_id"]}
                     if item["kind"] == "capacity"
                     else {}
@@ -209,6 +220,8 @@ class Reconciler:
 
     def execute(self):
         cfg = self.config
+        if None in cfg.workspace_capacities.values():
+            raise BootstrapError("Resolve every capacity before applying workspace changes")
         for item in self.actions:
             kind, action, obj = item["kind"], item["action"], item["object"]
             if kind in ("domains", "workspaces", "groups"):

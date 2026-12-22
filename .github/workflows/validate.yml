@@ -37,6 +37,9 @@ jobs:
         run: terraform validate -no-color
       - name: Run mocked provider tests (no tenant credentials)
         run: terraform test -no-color
+      - name: Verify Fabric capacity resolution (no tenant credentials)
+        shell: pwsh
+        run: ./tests/resolve-fabric-capacity.ps1
       - name: Verify generated documentation
         shell: bash
         run: |
@@ -81,4 +84,6 @@ jobs:
       - name: Run mocked Python tests
         run: python -m unittest discover -s tests -v
       - name: Validate example configuration without credentials
-        run: python -m fabric_bootstrap validate --config config.example.json
+        run: |
+          python -m fabric_bootstrap validate --config config.example.json
+          python -m fabric_bootstrap validate --config config.capacity.example.json

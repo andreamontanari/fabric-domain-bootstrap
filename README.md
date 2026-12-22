@@ -3,7 +3,7 @@
 [![Terraform >= 1.9, < 2.0](https://img.shields.io/badge/Terraform-1.9%2B%2C%20%3C%202.0-844FBA.svg)](https://developer.hashicorp.com/terraform)
 [![Python >= 3.11](https://img.shields.io/badge/Python-%3E%3D%203.11-3776AB.svg)](https://www.python.org/)
 
-Bootstrap multiple Microsoft Fabric domains on existing capacity. Use Terraform or Python to provision domains, development and production workspaces, and Microsoft Entra security-group assignments. Use one shared capacity by default or override placement by domain or workspace.
+Bootstrap multiple Microsoft Fabric domains using Terraform or Python. Deploy development and production workspaces and Microsoft Entra security-group assignments on **existing capacities, new Azure Fabric capacities, or a mix**. Each tool works independently. Use a shared default or override placement by domain or workspace.
 
 ![Microsoft Fabric Domain Bootstrap with Terraform or Python: shared default capacity, domain overrides, and workspace overrides](./header_repository.png)
 
@@ -18,6 +18,16 @@ Choose the deployment option that fits the target environment:
 |---|---|---|
 | **Terraform** | [terraform/README.md](terraform/README.md) | Teams that require declarative resources, dependency locking, remote state and Terraform planning. |
 | **Python + REST APIs** | [python/README.md](python/README.md) | Teams that prefer JSON configuration, direct REST API reconciliation and an explicit, resumable inventory. |
+
+### Choose Your Capacity Setup
+
+| Setup | What the deployment does |
+|---|---|
+| **Existing capacities only** | Supply Fabric GUIDs as before, or give each existing GUID a configuration alias. No Azure capacity is purchased. |
+| **New capacities only** | Declare the Azure capacities to create. The workflow provisions them first, then waits for their Fabric GUIDs and active status before deploying domains and workspaces. |
+| **Mixed** | Use both types as placement targets. For example, keep a shared capacity and provision a dedicated capacity for Sales or for one production workspace. |
+
+Use the [Terraform capacity workflow](terraform/README.md#provision-capacities-in-the-same-workflow) or the independent [Python capacity workflow](python/README.md#provision-capacities-in-the-same-workflow). Terraform uses one state and standard `terraform plan` and `terraform apply` commands for capacities, domains, workspaces, and access assignments. Review and approve any billable capacity creation before applying. Existing-capacity users can keep the quick starts below.
 
 ### Terraform
 
@@ -93,8 +103,8 @@ Treat the prefix and map keys as deployment identities. Review migration before 
 | Configuration file | `terraform/terraform.tfvars` | `python/config.json` |
 | Example file | [terraform/terraform.tfvars.example](terraform/terraform.tfvars.example) | [python/config.example.json](python/config.example.json) |
 | Organization prefix | `organization_prefix` | `organization_prefix` |
-| Default existing paid Fabric capacity GUID (not an ARM resource ID) | `capacity_id` | `capacity_id` |
-| Optional capacity overrides | [`domain_capacity_ids` and `workspace_capacity_ids`](terraform/README.md#capacity-placement) | [`domain_capacity_ids` and `workspace_capacity_ids`](python/README.md#capacity-placement) |
+| Direct GUID mode | `capacity_id`, `domain_capacity_ids`, `workspace_capacity_ids` | `capacity_id`, `domain_capacity_ids`, `workspace_capacity_ids` |
+| Capacity provisioning examples | [Existing only](terraform/capacity.existing.tfvars.example) · [All new](terraform/capacity.new.tfvars.example) · [Mixed](terraform/capacity.mixed.tfvars.example) | [Capacity workflow config](python/config.capacity.example.json) |
 | Entra tenant | Azure/Fabric provider credentials | Required `tenant_id` in JSON |
 | Business domains | `domains` map | `domains` JSON object |
 | Production workspace | Project `production_enabled = true` | Project `"production_enabled": true` |
@@ -111,7 +121,7 @@ The default topology provisions **5 domains, 16 workspaces, and 64 group role as
 
 ![Fabric topology and example capacity placement: IT, Finance, Marketing, and R&D use the shared default. Sales uses its domain capacity, except Sales Global Prod, which uses a dedicated workspace capacity.](docs/fabric-domain-workspace-topology.png)
 
-*Example for Terraform or Python. Placement precedence is workspace override, then domain override, then shared default. Optional Project Prod workspaces are not part of the 16-workspace default.*
+*Example for Terraform or Python. Each capacity shown can be reused or provisioned before workspace deployment. Placement precedence is workspace override, then domain override, then shared default. Optional Project Prod workspaces are not part of the 16-workspace default.*
 
 ```text
 Default placement: existing shared Fabric capacity (capacity_id)
@@ -186,7 +196,7 @@ fabric-domain-bootstrap/
 ### Terraform
 
 - Terraform 1.9 or newer, below 2.0
-- An active, paid Fabric capacity and its Fabric capacity GUID
+- An active Fabric capacity GUID, or an approved Azure subscription and resource group for opt-in provisioning
 - Fabric administrator, workspace creation and capacity assignment permissions
 - Approved Fabric/Entra permissions for domains and security groups
 - Terraform provider preview support enabled for domain workspace assignments
@@ -198,7 +208,7 @@ fabric-domain-bootstrap/
 - Azure CLI for interactive authentication
 - Fabric administrator and workspace creation permissions
 - Microsoft Graph group discovery permissions, plus group creation and applicable owner-read permissions when creating groups
-- An existing active, paid Fabric capacity
+- An active Fabric capacity GUID, or an approved Azure subscription and resource group for opt-in provisioning
 
 Both options require a deployment tenant and permissions appropriate to that tenant. Azure subscription Contributor rights do not by themselves authorize Fabric or Microsoft Graph operations.
 

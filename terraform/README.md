@@ -36,6 +36,7 @@ See [architecture and naming](docs/architecture.md) and [monitoring, permissions
 ```text
 terraform/
 |-- main.tf / variables.tf / outputs.tf / providers.tf / versions.tf
+|-- capacity.tf / Resolve-FabricCapacity.ps1   # Optional capacity provisioning
 |-- modules/workspace/          # Workspace + four groups/role assignments
 |-- tests/                     # Mocked provider tests, no tenant required
 |-- docs/                      # Architecture and operator checklists
@@ -49,7 +50,7 @@ The Terraform job in the repository-level `.github/workflows/` validates this di
 ## Prerequisites
 
 - Terraform >= 1.9.0, < 2.0.0 (tested with 1.10.5); Azure CLI for interactive authentication. `terraform-docs` 0.20.x is for generating/checking the reference, not deploying.
-- A paid, active Fabric capacity and its **Fabric GUID**, not an Azure ARM resource ID. No capacity is purchased or resized here.
+- For existing-only deployments, bring a paid, active Fabric capacity and its **Fabric GUID**, not an Azure ARM resource ID. To create capacities instead, see [Provision capacities in the same workflow](#provision-capacities-in-the-same-workflow).
 - An approved deployment identity with Fabric administrator authority for domains, capacity assignment/workspace creation authority, and applicable Fabric API/admin API tenant settings enabled. Graph consent is separate: creating groups requires suitable group-create/owner permissions; reuse-only mode does not look up groups through Graph. See the [permission checklist](docs/operations.md).
 - Provider preview is explicitly enabled because domain workspace assignment remains in preview in Fabric provider 1.16.0. Review customer preview policies before adoption. Provider patch versions are constrained and a multi-platform dependency lock file is committed.
 
@@ -110,6 +111,39 @@ workspace_capacity_ids = {
 Replace the example IDs with existing Fabric capacity GUIDs known at plan time. Online plans check that each distinct target is visible and active. Review `workspace_inventory` for effective placement; `shared_capacity_id` has a value only when all workspaces use one capacity. No capacity is created, resized or purchased.
 
 For an existing deployment, keep its state and review the plan for **in-place** capacity changes before applying. Pilot one non-production workspace first. Verify target capacity permissions and item compatibility; [non-Power BI Fabric items do not support cross-region migration](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/assign-to-capacity#limitations).
+
+## Provision capacities in the same workflow
+
+Use the same Terraform root and backend for capacities, domains and workspaces. The original workspace-only commands and `.tfvars` files still work without Azure capacity-management permissions. For new capacity creation, AzAPI manages the Azure resources and Terraform runs an internal read-only Azure CLI lookup through PowerShell 7.2+ (`pwsh` on `PATH`); there is no separate script to run.
+
+Choose one sample variable file per environment:
+
+| Scenario | Sample | Result |
+| --- | --- | --- |
+| Existing only | [`capacity.existing.tfvars.example`](capacity.existing.tfvars.example) | Reuse Fabric GUIDs at the default, domain, and workspace levels. |
+| All new | [`capacity.new.tfvars.example`](capacity.new.tfvars.example) | Create a shared capacity, a Sales capacity, and a dedicated Sales Global Prod capacity. |
+| Mixed | [`capacity.mixed.tfvars.example`](capacity.mixed.tfvars.example) | Reuse the shared capacity and create a Sales capacity; Sales Global Prod stays on the shared capacity. |
+
+Copy the chosen sample to a private `.tfvars` file and replace its placeholder values. Don't load it alongside a `terraform.tfvars` or `*.auto.tfvars` file that sets conflicting capacity inputs: Terraform loads those automatically even with `-var-file`. If you prefer JSON, the [mixed JSON sample](capacity.tfvars.json.example) is still available.
+
+```powershell
+# From terraform/; sign in to the target tenant and replace the example values.
+New-Item -ItemType Directory -Force .local
+Copy-Item capacity.mixed.tfvars.example .local/sandbox.tfvars
+terraform init -lockfile=readonly
+terraform plan -var-file=".local/sandbox.tfvars" -out=".local/sandbox.tfplan"
+terraform show ".local/sandbox.tfplan"
+# Apply the reviewed plan only after approving any billable capacity changes.
+terraform apply ".local/sandbox.tfplan"
+```
+
+In an alias-based file, define each `capacities` alias with either `existing_id` (a Fabric GUID) or `create` (`name`, `region`, paid `sku`, `admins`, optional `tags`). `capacity_placement` selects aliases under `default`, `domains`, and `workspaces`; the workspace override wins. Existing-only environments can use direct GUIDs as shown above, or use only existing aliases and omit `capacity_provisioning`. Do not mix alias keys with direct GUID input keys in one environment.
+
+For create entries, supply `capacity_provisioning.subscription_id`, `resource_group_name`, and `tenant_id` for an **existing resource group** in the Fabric tenant. Check [Azure RBAC, provider registration, region availability and quota](https://learn.microsoft.com/en-us/fabric/enterprise/buy-capacity) before buying. Sign in with Azure CLI in that tenant using an identity that can list the resulting Fabric capacities; an OIDC-only provider configuration does not authenticate the lookup. Use approved capacity admins and cost-owner tags. Billing can begin before workspace deployment succeeds.
+
+The plan shows both new Azure capacities and workspace changes. New Fabric GUIDs are unknown until apply. Terraform checks existing targets before buying, waits for each new capacity to become active, and matches it by Azure resource ID before creating or moving workspaces. A failed lookup stops dependent changes and does not roll back a capacity already created. After fixing access or waiting for propagation, make a **new plan** using the same state and inputs.
+
+Keep the existing backend and state for each deployment. Managed capacities have `prevent_destroy`; in-place changes such as SKU and admin updates must be reviewed in the plan. Changing a managed alias to `existing_id` is an ownership change, not a way to bypass deletion protection. Reconcile ownership before applying, and do not retire a capacity without checking all assigned workspaces, including those managed elsewhere. If you already created a capacity using the previous two-root PR draft, transfer its ownership to `azapi_resource.capacity["<alias>"]` using a reviewed state removal and import; do not let two states manage the same capacity.
 
 ## State migration from the former flat layout
 
@@ -172,13 +206,17 @@ Separate dev/prod capacities/states, PIM/access reviews, tenant governance, netw
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
+| <a name="requirement_azapi"></a> [azapi](#requirement\_azapi) | ~> 2.8.0 |
 | <a name="requirement_azuread"></a> [azuread](#requirement\_azuread) | ~> 3.10.0 |
+| <a name="requirement_external"></a> [external](#requirement\_external) | ~> 2.3.0 |
 | <a name="requirement_fabric"></a> [fabric](#requirement\_fabric) | ~> 1.16.0 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
+| <a name="provider_azapi"></a> [azapi](#provider\_azapi) | 2.8.0 |
+| <a name="provider_external"></a> [external](#provider\_external) | 2.3.5 |
 | <a name="provider_fabric"></a> [fabric](#provider\_fabric) | 1.16.0 |
 
 ## Modules
@@ -191,15 +229,20 @@ Separate dev/prod capacities/states, PIM/access reviews, tenant governance, netw
 
 | Name | Type |
 |------|------|
+| [azapi_resource.capacity](https://registry.terraform.io/providers/Azure/azapi/latest/docs/resources/resource) | resource |
 | [fabric_domain.this](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/resources/domain) | resource |
 | [fabric_domain_workspace_assignments.this](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/resources/domain_workspace_assignments) | resource |
+| [external_external.fabric_capacity](https://registry.terraform.io/providers/hashicorp/external/latest/docs/data-sources/external) | data source |
 | [fabric_capacity.target](https://registry.terraform.io/providers/microsoft/fabric/latest/docs/data-sources/capacity) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| <a name="input_capacity_id"></a> [capacity\_id](#input\_capacity\_id) | Default existing paid Fabric capacity GUID (not its Azure resource ID) for workspaces without an override. | `string` | n/a | yes |
+| <a name="input_capacities"></a> [capacities](#input\_capacities) | Capacity aliases. Each entry supplies exactly one existing Fabric GUID or Azure creation specification. | <pre>map(object({<br/>    existing_id = optional(string)<br/>    create = optional(object({<br/>      name   = string<br/>      region = string<br/>      sku    = string<br/>      admins = set(string)<br/>      tags   = optional(map(string), {})<br/>    }))<br/>  }))</pre> | `{}` | no |
+| <a name="input_capacity_id"></a> [capacity\_id](#input\_capacity\_id) | Default existing paid Fabric capacity GUID (not its Azure resource ID) for workspaces without an override. | `string` | `null` | no |
+| <a name="input_capacity_placement"></a> [capacity\_placement](#input\_capacity\_placement) | Alias-based capacity placement. Workspace overrides win over domain overrides, then the default alias. | <pre>object({<br/>    default    = string<br/>    domains    = optional(map(string), {})<br/>    workspaces = optional(map(string), {})<br/>  })</pre> | `null` | no |
+| <a name="input_capacity_provisioning"></a> [capacity\_provisioning](#input\_capacity\_provisioning) | Azure subscription, resource group and tenant for managed Fabric capacities. | <pre>object({<br/>    subscription_id     = string<br/>    resource_group_name = string<br/>    tenant_id           = string<br/>  })</pre> | `null` | no |
 | <a name="input_domain_capacity_ids"></a> [domain\_capacity\_ids](#input\_domain\_capacity\_ids) | Optional existing Fabric capacity GUIDs by domain slug, including it. Workspace overrides take precedence. | `map(string)` | `{}` | no |
 | <a name="input_domains"></a> [domains](#input\_domains) | Business domains keyed by stable lowercase slug; IT is managed separately. Each domain requires at least one project. Rendered domain names (organization prefix, hyphen and trimmed display name) must not exceed 40 characters. | <pre>map(object({<br/>    display_name = string<br/>    projects = map(object({<br/>      production_enabled = optional(bool, false)<br/>    }))<br/>  }))</pre> | <pre>{<br/>  "finance": {<br/>    "display_name": "Finance",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "marketing": {<br/>    "display_name": "Marketing",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "rnd": {<br/>    "display_name": "R&D",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  },<br/>  "sales": {<br/>    "display_name": "Sales",<br/>    "projects": {<br/>      "project01": {}<br/>    }<br/>  }<br/>}</pre> | no |
 | <a name="input_group_owner_object_ids"></a> [group\_owner\_object\_ids](#input\_group\_owner\_object\_ids) | Owners of newly created groups. Empty defaults to the authenticated deployer's object ID; does not manage membership or existing groups. | `set(string)` | `[]` | no |
@@ -211,6 +254,7 @@ Separate dev/prod capacities/states, PIM/access reviews, tenant governance, netw
 
 | Name | Description |
 |------|-------------|
+| <a name="output_capacity_arm_ids"></a> [capacity\_arm\_ids](#output\_capacity\_arm\_ids) | Azure resource IDs of managed capacities keyed by alias. |
 | <a name="output_domain_ids"></a> [domain\_ids](#output\_domain\_ids) | Fabric domain IDs keyed by stable domain slug. |
 | <a name="output_shared_capacity_id"></a> [shared\_capacity\_id](#output\_shared\_capacity\_id) | Capacity used by all managed workspaces when they share one; null when capacities differ. |
 | <a name="output_workspace_inventory"></a> [workspace\_inventory](#output\_workspace\_inventory) | Workspace inventory for access reviews and manual monitoring enrollment; no telemetry is enabled automatically. |

@@ -13,10 +13,10 @@ variable "organization_prefix" {
 variable "capacity_id" {
   description = "Default existing paid Fabric capacity GUID (not its Azure resource ID) for workspaces without an override."
   type        = string
-  nullable    = false
+  default     = null
 
   validation {
-    condition     = can(regex("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.capacity_id))
+    condition     = var.capacity_id == null || can(regex(local.guid_pattern, var.capacity_id))
     error_message = "capacity_id must be a Fabric capacity GUID."
   }
 }
