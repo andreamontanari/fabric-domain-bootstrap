@@ -4,7 +4,7 @@ terraform {
   required_providers {
     azapi = {
       source  = "Azure/azapi"
-      version = "~> 2.8.0"
+      version = "~> 2.14.0"
     }
     external = {
       source  = "hashicorp/external"
